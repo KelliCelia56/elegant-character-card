@@ -13,7 +13,15 @@ function formatTimestamp(value: number | null | undefined): string | null {
   return new Date(value * 1000).toLocaleString("zh-CN", { hour12: false });
 }
 
-export async function runInfoCommand(input: string): Promise<void> {
+export interface InfoCommandOptions {
+  /** 是否展示世界书条目级概览（--entries） */
+  entries?: boolean;
+}
+
+export async function runInfoCommand(
+  input: string,
+  options: InfoCommandOptions = {},
+): Promise<void> {
   if (!existsSync(input)) {
     throw new Error(`输入文件不存在: ${input}`);
   }
@@ -61,6 +69,16 @@ export async function runInfoCommand(input: string): Promise<void> {
     console.log("\n📚 World Book:");
     console.log(`- name: ${data.world_book.name ?? "(未命名)"}`);
     console.log(`- entries: ${data.world_book.entries.length}`);
+
+    if (options.entries && data.world_book.entries.length > 0) {
+      console.log("\n  📑 条目概览:");
+      for (const entry of data.world_book.entries) {
+        const keyText = entry.key.length > 0 ? entry.key.join(", ") : "空";
+        console.log(
+          `  #${entry.index} [${entry.enabled ? "启用" : "停用"}] ${entry.name}  key=[${keyText}]  position=${entry.position}  depth=${entry.depth}`,
+        );
+      }
+    }
   }
 
   if (data.assets && data.assets.length > 0) {
@@ -87,5 +105,6 @@ export function registerInfoCommand(program: Command): void {
     .command("info")
     .description("展示角色卡详细信息")
     .argument("<input>", "输入 PNG 或 JSON 文件")
+    .option("--entries", "额外展示世界书条目级概览")
     .action(runInfoCommand);
 }
