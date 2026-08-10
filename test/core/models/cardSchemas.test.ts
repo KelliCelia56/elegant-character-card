@@ -128,4 +128,40 @@ describe("Character card schema", () => {
     expect(result.upgradedFromV2).toBe(true);
     expect(result.card.spec).toBe("chara_card_v3");
   });
+
+  it("parseV3OrUpgradeFromV2: spec=v3 但 data 用旧字段名（first_mes + character_book）应走兼容路径归一化", () => {
+    const compatPayload = {
+      spec: "chara_card_v3",
+      spec_version: "3.0",
+      data: {
+        name: "Compat",
+        description: "desc",
+        creator: "tester",
+        character_version: "1.0",
+        mes_example: "example",
+        system_prompt: "system",
+        post_history_instructions: "post",
+        first_mes: "你好",
+        alternate_greetings: ["hi"],
+        personality: "kind",
+        scenario: "city",
+        character_book: {
+          entries: [{ id: 9, comment: "村庄", keys: ["village"], content: "..." }],
+        },
+      },
+    };
+
+    const result = parseV3OrUpgradeFromV2(compatPayload);
+
+    expect(result.upgradedFromV2).toBe(false);
+    expect(result.card.spec).toBe("chara_card_v3");
+    // 旧字段名被归一化合并到 message，而非静默丢弃
+    expect(result.card.data.message).toEqual(["你好", "hi"]);
+    const entry = result.card.data.world_book?.entries[0];
+    expect(entry?.index).toBe(9);
+    expect(entry?.name).toBe("村庄");
+    expect(entry?.key).toEqual(["village"]);
+    expect("character_book" in result.card.data).toBe(false);
+    expect("first_mes" in result.card.data).toBe(false);
+  });
 });
