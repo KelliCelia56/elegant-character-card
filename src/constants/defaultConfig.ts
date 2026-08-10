@@ -81,7 +81,9 @@ export const DEFAULT_CONFIG: AppConfig = {
           TavernHelper_scripts: {
             enabled: true,
             type: "array",
-            file_pattern: "{idx}_{value.name}.yaml",
+            storage_format: "json",
+            directory: "TavernHelperScripts",
+            file_pattern: "{idx}_{name}.json",
             value_type: "dict",
           },
           regex_scripts: {

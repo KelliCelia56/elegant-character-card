@@ -12,6 +12,7 @@ import {
   loadNestedField,
   loadStringField,
 } from "./fieldHandlers.js";
+import { transformExtensionsTavernHelperScriptsToLegacy } from "../transforms/tavernHelperScriptTransforms.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -104,6 +105,12 @@ export async function rebuildCard(
     } else if (fieldConfig.type === "nested") {
       data[fieldName] = await loadNestedField(fieldConfig, basePath, fieldName);
     }
+  }
+
+  // 字段加载完成后：把读回的 extensions/TavernHelperScripts/*.json（新格式）
+  // 还原为酒馆旧格式数组 TavernHelper_scripts，保证 build 输出与原始卡等价。
+  if (isRecord(data.extensions)) {
+    transformExtensionsTavernHelperScriptsToLegacy(data.extensions);
   }
 
   metadata.data = data;

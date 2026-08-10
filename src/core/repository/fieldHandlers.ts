@@ -8,6 +8,17 @@ import type { FieldConfig, FieldType } from "../config/types.js";
 
 type DataObject = Record<string, unknown>;
 
+type StorageFormat = "yaml" | "json";
+
+function resolveStorageFormat(config: FieldConfig): StorageFormat {
+  return config.storage_format ?? "yaml";
+}
+
+/** 字段存储目录：优先用 config.directory，缺省回退到 fieldName */
+function fieldStorageDir(config: FieldConfig, fieldName: string): string {
+  return config.directory ?? fieldName;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -221,16 +232,27 @@ async function writeValue(
   value: unknown,
   filePath: string,
   valueType = "string",
+  storageFormat: StorageFormat = "yaml",
 ): Promise<void> {
   if (valueType === "string") {
     await safeFileWrite(String(value ?? ""), filePath);
     return;
   }
 
+  if (storageFormat === "json") {
+    await ensureDir(filePath);
+    await writeFile(filePath, JSON.stringify(value, null, 2), "utf-8");
+    return;
+  }
+
   await yamlSafeDump(value, filePath);
 }
 
-async function readValue(filePath: string, valueType = "string"): Promise<unknown> {
+async function readValue(
+  filePath: string,
+  valueType = "string",
+  storageFormat: StorageFormat = "yaml",
+): Promise<unknown> {
   if (!existsSync(filePath)) {
     return valueType === "string" ? "" : {};
   }
@@ -238,6 +260,15 @@ async function readValue(filePath: string, valueType = "string"): Promise<unknow
   const content = await readFile(filePath, "utf-8");
   if (valueType === "string") {
     return content;
+  }
+
+  if (storageFormat === "json") {
+    try {
+      return JSON.parse(content) ?? {};
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`文件: ${filePath} 不是有效 JSON: ${message}`);
+    }
   }
 
   const loaded = YAML.parse(content);
@@ -321,8 +352,9 @@ export async function dumpArrayField(
     return;
   }
 
-  const fullPath = path.join(basePath, fieldName);
+  const fullPath = path.join(basePath, fieldStorageDir(config, fieldName));
   const valueType = config.value_type ?? "string";
+  const storageFormat = resolveStorageFormat(config);
   const isWorldBookEntries = isWorldBookEntriesContext(fieldName, valueType, config);
   const zfillLength = Math.min(items.length, 3);
 
@@ -330,7 +362,8 @@ export async function dumpArrayField(
     for (let idx = 0; idx < items.length; idx += 1) {
       const sourceItem = items[idx];
       const item = isRecord(sourceItem) ? { ...sourceItem } : sourceItem;
-      const expectedExt = valueType === "dict" ? ".yaml" : ".md";
+      const expectedExt =
+        valueType === "dict" ? (storageFormat === "json" ? ".json" : ".yaml") : ".md";
       let filename: string;
 
       // 文件名记忆：若 item 带有 _filename（来自上一轮 load 或 JSON 通道穿透），
@@ -356,7 +389,7 @@ export async function dumpArrayField(
         if (isRecord(item)) {
           filename =
             extractFilenameFromPattern(filename, item) ??
-            (valueType === "dict" ? `${idx + 1}.yaml` : `${idx + 1}.md`);
+            (valueType === "dict" ? `${idx + 1}${expectedExt}` : `${idx + 1}.md`);
         }
       }
 
@@ -374,14 +407,15 @@ export async function dumpArrayField(
 
       const outputValue = await maybeSplitContentToMarkdown(item, config, valueType, targetDir, filename);
       const filePath = path.join(targetDir, filename);
-      await writeValue(outputValue, filePath, valueType);
+      await writeValue(outputValue, filePath, valueType, storageFormat);
     }
 
     return;
   }
 
   for (let idx = 0; idx < items.length; idx += 1) {
-    const fallbackExt = valueType === "dict" ? "yaml" : "md";
+    const fallbackExt =
+      valueType === "dict" ? (storageFormat === "json" ? "json" : "yaml") : "md";
     const sourceItem = items[idx];
     const item = isRecord(sourceItem) ? { ...sourceItem } : sourceItem;
     const indexText = fieldName === "message" ? String(idx) : String(idx + 1);
@@ -395,7 +429,7 @@ export async function dumpArrayField(
 
     const targetDir = pathChain ? path.join(fullPath, ...pathChain.split("/")) : fullPath;
     const filePath = path.join(targetDir, `${indexText}.${fallbackExt}`);
-    await writeValue(item, filePath, valueType);
+    await writeValue(item, filePath, valueType, storageFormat);
   }
 }
 
@@ -545,12 +579,13 @@ export async function loadArrayField(
   const compareArrayFilenames = (a: string, b: string): number =>
     a.localeCompare(b, "zh-CN", { numeric: true, sensitivity: "base" });
 
-  const fullPath = path.join(basePath, fieldName);
+  const fullPath = path.join(basePath, fieldStorageDir(config, fieldName));
   if (!existsSync(fullPath)) {
     return [];
   }
 
   const valueType = config.value_type ?? "string";
+  const storageFormat = resolveStorageFormat(config);
   const isWorldBookEntries = isWorldBookEntriesContext(fieldName, valueType, config);
 
   const entries = (
@@ -563,6 +598,9 @@ export async function loadArrayField(
     .filter((filename) => {
       if (valueType !== "dict") {
         return true;
+      }
+      if (storageFormat === "json") {
+        return filename.endsWith(".json");
       }
       return filename.endsWith(".yaml") || filename.endsWith(".yml");
     })
@@ -588,7 +626,7 @@ export async function loadArrayField(
     const yamlDirPath = path.dirname(absoluteFilePath);
     const yamlFilename = path.basename(filename);
 
-    const rawItem = await readValue(absoluteFilePath, valueType);
+    const rawItem = await readValue(absoluteFilePath, valueType, storageFormat);
     let item = await maybeHydrateMarkdownContent(
       rawItem,
       config,

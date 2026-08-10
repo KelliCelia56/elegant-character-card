@@ -52,4 +52,56 @@ describe("loadConfig", () => {
     expect(config.repositorize.fields.description.filename).toBe("desc_custom.md");
     expect(config.repositorize.fields.personality.filename).toBe("personality.md");
   });
+
+  it("部分覆盖 TavernHelper_scripts 时，应保留其余默认配置", async () => {
+    const dir = await createTempDir();
+    const configPath = path.join(dir, "custom.yaml");
+
+    await writeFile(
+      configPath,
+      [
+        "repositorize:",
+        "  fields:",
+        "    extensions:",
+        "      fields:",
+        "        TavernHelper_scripts:",
+        "          enabled: false",
+      ].join("\n"),
+      "utf-8",
+    );
+
+    const config = await loadConfig(configPath);
+    const scripts = config.repositorize.fields.extensions.fields.TavernHelper_scripts;
+
+    expect(scripts.enabled).toBe(false);
+    expect(scripts.storage_format).toBe("json");
+    expect(scripts.directory).toBe("TavernHelperScripts");
+    expect(scripts.file_pattern).toBe("{idx}_{name}.json");
+    expect(scripts.value_type).toBe("dict");
+    expect(config.repositorize.fields.extensions.fields.regex_scripts).toBeDefined();
+  });
+
+  it("顶层自定义 extensions 时，应保留嵌套字段默认配置", async () => {
+    const dir = await createTempDir();
+    const configPath = path.join(dir, "custom.yaml");
+
+    await writeFile(
+      configPath,
+      [
+        "repositorize:",
+        "  fields:",
+        "    extensions:",
+        "      enabled: true",
+      ].join("\n"),
+      "utf-8",
+    );
+
+    const config = await loadConfig(configPath);
+    const extensions = config.repositorize.fields.extensions;
+
+    expect(extensions.enabled).toBe(true);
+    expect(extensions.type).toBe("nested");
+    expect(extensions.fields.regex_scripts.file_pattern).toBe("{idx}_{name}.yaml");
+    expect(extensions.fields.TavernHelper_scripts.storage_format).toBe("json");
+  });
 });

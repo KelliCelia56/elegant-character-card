@@ -14,6 +14,7 @@ import {
   stripDefaultEmptyFields,
 } from "./fieldHandlers.js";
 import { transformExtensionsRegexScriptsToClean } from "../transforms/regexScriptTransforms.js";
+import { transformExtensionsTavernHelperScriptsToRepo } from "../transforms/tavernHelperScriptTransforms.js";
 
 /** 仓库根目录中默认裸图文件名 */
 export const REPO_DEFAULT_IMAGE_FILENAME = "character.png";
@@ -91,6 +92,11 @@ export async function repositorize(
       string,
       unknown
     >;
+    // 把 extensions.TavernHelper_scripts（旧格式数组）转为新格式，
+    // 使拆分出的 extensions/TavernHelperScripts/*.json 可被酒馆助手插件直接导入。
+    transformExtensionsTavernHelperScriptsToRepo(
+      data.extensions as Record<string, unknown>,
+    );
   }
 
   for (const [fieldName, fieldConfig] of Object.entries(fieldsConfig)) {

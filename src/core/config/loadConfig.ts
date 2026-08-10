@@ -14,6 +14,39 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+/**
+ * 合并单个字段配置：用户字段浅覆盖默认字段，
+ * 双方都定义了嵌套 fields 时逐字段递归合并，避免丢失嵌套默认。
+ */
+function mergeFieldConfig(
+  defaultField: FieldConfig,
+  userField: FieldConfig,
+): FieldConfig {
+  const merged: FieldConfig = { ...defaultField, ...userField };
+  if (defaultField.fields && userField.fields) {
+    merged.fields = mergeFieldConfigs(defaultField.fields, userField.fields);
+  }
+  return merged;
+}
+
+/**
+ * 合并字段表：保留默认的全部字段，用户提供的字段逐个浅合并覆盖；
+ * 用户未提供的字段保持默认不变。
+ */
+function mergeFieldConfigs(
+  defaultFields: Record<string, FieldConfig>,
+  userFields: Record<string, FieldConfig>,
+): Record<string, FieldConfig> {
+  const result: Record<string, FieldConfig> = { ...defaultFields };
+  for (const [name, userField] of Object.entries(userFields)) {
+    const defaultField = defaultFields[name];
+    result[name] = defaultField
+      ? mergeFieldConfig(defaultField, userField)
+      : userField;
+  }
+  return result;
+}
+
 function getUserFieldsConfig(input: unknown): Record<string, FieldConfig> | null {
   if (!isRecord(input)) {
     return null;
@@ -48,7 +81,10 @@ export async function loadConfig(configPath = "config.yaml"): Promise<AppConfig>
 
     const userFields = getUserFieldsConfig(parsed);
     if (userFields) {
-      Object.assign(result.repositorize.fields, userFields);
+      result.repositorize.fields = mergeFieldConfigs(
+        result.repositorize.fields,
+        userFields,
+      );
     }
 
     return result;
