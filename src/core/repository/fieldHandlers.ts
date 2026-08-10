@@ -5,6 +5,7 @@ import path from "node:path";
 import YAML from "yaml";
 
 import type { FieldConfig, FieldType } from "../config/types.js";
+import { parseYamlWithContext } from "./yamlError.js";
 
 type DataObject = Record<string, unknown>;
 
@@ -271,7 +272,8 @@ async function readValue(
     }
   }
 
-  const loaded = YAML.parse(content);
+  // 走带文件上下文的解析：坏 YAML 时报错信息直接带 文件:行:列
+  const loaded = parseYamlWithContext(content, filePath);
   return loaded ?? {};
 }
 

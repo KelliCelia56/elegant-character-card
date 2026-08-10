@@ -12,6 +12,7 @@ import {
   loadNestedField,
   loadStringField,
 } from "./fieldHandlers.js";
+import { parseYamlWithContext } from "./yamlError.js";
 import { transformExtensionsTavernHelperScriptsToLegacy } from "../transforms/tavernHelperScriptTransforms.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -66,7 +67,7 @@ export async function rebuildCard(
   }
 
   const mainMetadataContent = await readFile(mainMetadataPath, "utf-8");
-  const metadata = YAML.parse(mainMetadataContent);
+  const metadata = parseYamlWithContext(mainMetadataContent, mainMetadataPath);
   if (!isRecord(metadata)) {
     throw new Error(`Main metadata is invalid: ${mainMetadataPath}`);
   }
