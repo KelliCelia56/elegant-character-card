@@ -114,7 +114,15 @@ function isLegacyBookEntry(entry: AnyRecord): boolean {
   return "keys" in entry || "comment" in entry || "secondary_keys" in entry;
 }
 
-function legacyBookEntryToCleanEntry(entry: AnyRecord): AnyRecord {
+/**
+ * legacy 条目 → clean 条目。
+ *
+ * @param fallbackIndex 当条目缺少 id/uid 时使用的 index。V2 老卡的条目常无 id，
+ *                      若全部回落到 0，repo 拆分时 file_pattern（{index}_*.yaml）
+ *                      会发生文件名冲突、互相覆盖导致数据丢失，因此必须按
+ *                      数组位置分配不同的 index。
+ */
+function legacyBookEntryToCleanEntry(entry: AnyRecord, fallbackIndex: number): AnyRecord {
   const extensions = isRecord(entry.extensions) ? entry.extensions : {};
   const position = resolvePositionString(entry.position, extensions);
   const activationMode = resolveActivationMode(entry.constant, extensions);
@@ -175,7 +183,7 @@ function legacyBookEntryToCleanEntry(entry: AnyRecord): AnyRecord {
   }
 
   return {
-    index: asNumber(entry.id ?? entry.uid, 0),
+    index: asNumber(entry.id ?? entry.uid, fallbackIndex),
     name: String(entry.comment ?? entry.name ?? ""),
     content: String(entry.content ?? ""),
     enabled: entry.enabled !== false && entry.disable !== true,
@@ -205,12 +213,12 @@ function normalizeBookEntries(entries: unknown): unknown {
     return entries;
   }
 
-  return entries.map((entry) => {
+  return entries.map((entry, idx) => {
     if (!isRecord(entry) || !isLegacyBookEntry(entry)) {
       return entry;
     }
 
-    return legacyBookEntryToCleanEntry(entry);
+    return legacyBookEntryToCleanEntry(entry, idx);
   });
 }
 
