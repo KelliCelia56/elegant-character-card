@@ -78,13 +78,22 @@ export const DEFAULT_CONFIG: AppConfig = {
         enabled: true,
         type: "nested",
         fields: {
-          TavernHelper_scripts: {
+          // 酒馆助手脚本统一走新字段 tavern_helper.scripts 的 JSON 目录拆分
+          // （JS-Slash-Runner v4.9+ 原生字段，脚本 JSON 可被插件直接导入）。
+          // 旧字段 TavernHelper_scripts 不再默认拆分（历史遗留，插件会迁移到新字段）。
+          tavern_helper: {
             enabled: true,
-            type: "array",
-            storage_format: "json",
-            directory: "TavernHelperScripts",
-            file_pattern: "{idx}_{name}.json",
-            value_type: "dict",
+            type: "nested",
+            fields: {
+              scripts: {
+                enabled: true,
+                type: "array",
+                storage_format: "json",
+                directory: "scripts",
+                file_pattern: "{idx}_{name}.json",
+                value_type: "dict",
+              },
+            },
           },
           regex_scripts: {
             enabled: true,

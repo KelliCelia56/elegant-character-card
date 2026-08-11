@@ -506,6 +506,10 @@ export async function dumpNestedField(
     } else if (subFieldType === "dict") {
       await dumpDictField(subFieldData, subFieldConfig, fullPath, subFieldName);
       modifiedData[subFieldName] = path.join(fullPath, subFieldName);
+    } else if (subFieldType === "nested") {
+      // 二级 nested：递归拆分子字段（如 extensions.tavern_helper = { scripts, variables }）
+      await dumpNestedField(subFieldData, subFieldConfig, fullPath, subFieldName);
+      modifiedData[subFieldName] = path.join(fullPath, subFieldName);
     } else if (subFieldType === "string") {
       const filename = subFieldConfig.filename ?? `${subFieldName}.md`;
       await dumpStringField(subFieldData, fullPath, filename);
@@ -745,6 +749,9 @@ export async function loadNestedField(
       result[subFieldName] = await loadArrayField(subFieldConfig, fullPath, subFieldName);
     } else if (subFieldConfig.type === "dict") {
       result[subFieldName] = await loadDictField(subFieldConfig, fullPath, subFieldName);
+    } else if (subFieldConfig.type === "nested") {
+      // 二级 nested：递归加载子字段（如 extensions.tavern_helper = { scripts, variables }）
+      result[subFieldName] = await loadNestedField(subFieldConfig, fullPath, subFieldName);
     } else if (subFieldConfig.type === "string") {
       const filename = subFieldConfig.filename ?? `${subFieldName}.md`;
       result[subFieldName] = await loadStringField(fullPath, filename);

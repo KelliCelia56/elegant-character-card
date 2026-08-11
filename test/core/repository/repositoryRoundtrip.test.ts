@@ -75,42 +75,8 @@ describe("repositorize + rebuildCard", () => {
           zh: "备注",
         },
         extensions: {
-          // 卡内 TavernHelper_scripts 为酒馆旧格式数组：脚本为包装形态
-          // {type:'script', value: ScriptData}，文件夹为 {type:'folder',...,value:[...]}。
-          // repo 拆分时转新格式 JSON（extensions/TavernHelperScripts/*.json），
-          // build 时还原回旧格式；_filename 属 dump/load 通道字段，fixture 不带。
-          TavernHelper_scripts: [
-            {
-              type: "script",
-              value: {
-                enabled: true,
-                name: "script-one",
-                id: "11111111-2222-3333-4444-555555555555",
-                content: "console.log('hello')",
-                info: "测试脚本",
-                buttons: [{ name: "按钮一", visible: true }],
-                data: { foo: "bar" },
-              },
-            },
-            {
-              type: "folder",
-              id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-              name: "脚本文件夹",
-              icon: "fa-solid fa-folder",
-              color: "#ff0000",
-              value: [
-                {
-                  enabled: false,
-                  name: "script-two",
-                  id: "22222222-3333-4444-5555-666666666666",
-                  content: "alert(1)",
-                  info: "文件夹内脚本",
-                  buttons: [],
-                  data: {},
-                },
-              ],
-            },
-          ],
+          // 酒馆助手脚本统一走新版字段 tavern_helper.scripts（JSON 目录拆分）；
+          // 旧字段 TavernHelper_scripts 已不再默认拆分（历史遗留，插件会迁移到新字段）
           regex_scripts: [
             // 仓库内采用 friendly（clean）格式，对齐 st-api-wrapper docs/regexScript/get.md
             // 参考样例：测试文件夹/.../extensions/regex_scripts/1_正则脚本1.yaml
@@ -131,6 +97,25 @@ describe("repositorize + rebuildCard", () => {
               _filename: "1_正则脚本1",
             },
           ],
+          // 酒馆助手新版字段：scripts 走 JSON 目录（extensions/tavern_helper/TavernHelperScripts/），
+          // variables 保留内联；_filename 为 dump/load 通道字段
+          tavern_helper: {
+            scripts: [
+              {
+                type: "script",
+                enabled: true,
+                name: "tavern-new-script",
+                id: "new-1111-2222-3333-4444-555555555555",
+                content: "console.log('new')",
+                info: "",
+                button: { enabled: true, buttons: [] },
+                data: {},
+                export_with: { data: true, button: true },
+                _filename: "1_tavern-new-script",
+              },
+            ],
+            variables: { foo: "bar" },
+          },
         },
         world_book: {
           name: "Lorebook",
@@ -201,12 +186,11 @@ describe("repositorize + rebuildCard", () => {
       path.join(repoPath, "extensions", "regex_scripts"),
     );
     expect(regexScripts.some((name) => name === "1_正则脚本1.yaml")).toBe(true);
-    // TavernHelper_scripts 以新格式 JSON 落盘（供酒馆助手插件直接导入）
+    // tavern_helper.scripts 以新格式 JSON 落盘（相对 tavern_helper/ 的目录，供酒馆助手插件直接导入）
     const tavernHelperScripts = await readdir(
-      path.join(repoPath, "extensions", "TavernHelperScripts"),
+      path.join(repoPath, "extensions", "tavern_helper", "TavernHelperScripts"),
     );
-    expect(tavernHelperScripts.some((name) => name === "01_script-one.json")).toBe(true);
-    expect(tavernHelperScripts.some((name) => name === "02_脚本文件夹.json")).toBe(true);
+    expect(tavernHelperScripts.some((name) => name === "1_tavern-new-script.json")).toBe(true);
     expect(
       existsSync(path.join(repoPath, "world_book", "entries", "设定", "组织", "7_city.yaml")),
     ).toBe(true);
