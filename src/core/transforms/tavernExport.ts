@@ -460,6 +460,13 @@ export function convertV3ToTavernCard(card: CharacterCardV3): AnyRecord {
   const extensions: AnyRecord = transformExtensionsRegexScriptsToNative(
     rawExtensions,
   ) as AnyRecord;
+
+  // 世界书绑定：与 ST 原生导出行为一致——extensions.world 未设置（undefined/空串）时，
+  // 自动填入 world_book.name。酒馆助手/MVU 依赖该字段把角色卡内嵌书识别为
+  // primary 世界书（否则 InitVar / 变量更新规则等条目不会被扫描）。
+  if (!extensions.world && data.world_book?.name) {
+    extensions.world = data.world_book.name;
+  }
   const talkativeness =
     extensions.talkativeness !== undefined ? extensions.talkativeness : "0.5";
   const fav = extensions.fav !== undefined ? extensions.fav : false;
