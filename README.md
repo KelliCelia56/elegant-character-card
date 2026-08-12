@@ -9,6 +9,7 @@
 - ✅ 完成 CCV2/CCV3 schema、V2→V3 升级、PNG 元数据读写
 - ✅ 完成配置驱动的 `repo/build` 链路（`string/array/dict/nested`）
 - ✅ 世界书字段统一（`character_book -> world_book`，`alternate_greetings -> message`）
+- ✅ tavern_helper 酒馆助手脚本拆分为「YAML 元数据 + JS 内容」双文件（支持文件夹嵌套，build 自动回填）
 - ✅ `build` 默认输出 SillyTavern 兼容格式（字段顺序、命名、4 空格缩进与酒馆原生卡逐行对齐）
 - ✅ `repo` 自动剥离原图 metadata chunk 并保存为仓库内置裸图，`build -f png` 默认底图
 - ✅ `repo` 自动把项目内置的 yaml 规范文档复制到 `<仓库>/docs/`，方便用户离线查阅字段说明
@@ -132,7 +133,7 @@ ecc init 我的新卡 -c custom.yaml  # 自定义配置文件路径（不存在�
 ├── _metadata.yaml          # 主元数据（已写好 image_path: character.png）
 ├── character.png           # 已剥离 metadata chunk 的裸底图
 ├── docs/                   # 项目内置规范文档（离线查阅字段说明）
-├── extensions/             # SillyTavern 角色级扩展 + regex_scripts/
+├── extensions/             # SillyTavern 角色级扩展 + regex_scripts/ + tavern_helper/
 ├── message/                # first_mes / alternate_greetings 拆分文件
 └── world_book/             # 世界书条目目录
 ```

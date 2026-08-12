@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import YAML from "yaml";
@@ -290,58 +290,168 @@ export async function dumpStringField(
   await writeValue(content, filePath, "string");
 }
 
-async function maybeSplitContentToMarkdown(
+/**
+ * 拆分 dict 条目的 content 字段为独立文件（.md 或 .js），YAML 只保留元数据。
+ * - split_content_to_md：world_book 条目 → {basename}.md
+ * - split_content_to_js：tavern_helper 脚本 → {basename}.js；
+ *   文件夹元素（含 scripts 数组）递归拆分：嵌套脚本 content 写为
+ *   {父前缀}_{idx}_{name}.js，脚本对象中的 content 替换为该文件名引用
+ *   （build 时据此回填，保证往返无损）。
+ */
+async function maybeSplitContentToFile(
   item: unknown,
   config: FieldConfig,
   valueType: string,
   fullPath: string,
   yamlFilename: string,
 ): Promise<unknown> {
-  if (!config.split_content_to_md || valueType !== "dict" || !isRecord(item)) {
+  const jsMode = config.split_content_to_js === true;
+  if ((!config.split_content_to_md && !jsMode) || valueType !== "dict" || !isRecord(item)) {
     return item;
   }
 
-  if (typeof item.content !== "string") {
-    return item;
+  let rest: Record<string, unknown> = item;
+  if (typeof item.content === "string") {
+    const ext = jsMode ? ".js" : ".md";
+    const contentFilename = `${path.parse(yamlFilename).name}${ext}`;
+    await writeValue(item.content, path.join(fullPath, contentFilename), "string");
+
+    const { content: _content, ...withoutContent } = item;
+    rest = withoutContent;
   }
 
-  const contentFilename = `${path.parse(yamlFilename).name}.md`;
-  await writeValue(item.content, path.join(fullPath, contentFilename), "string");
-
-  const { content: _content, ...rest } = item;
-  return {
-    ...rest,
-  };
+  if (jsMode && Array.isArray(rest.scripts)) {
+    return {
+      ...rest,
+      scripts: await splitNestedScriptContents(
+        rest.scripts,
+        fullPath,
+        path.parse(yamlFilename).name,
+      ),
+    };
+  }
+  return rest;
 }
 
-async function maybeHydrateMarkdownContent(
+/**
+ * 递归拆分文件夹内嵌套脚本的 content：写为 {prefix}_{idx}_{name}.js 文件，
+ * 脚本对象中的 content 替换为该文件名引用。支持任意深度嵌套文件夹。
+ */
+async function splitNestedScriptContents(
+  scripts: unknown[],
+  fullPath: string,
+  prefix: string,
+): Promise<unknown[]> {
+  const result: unknown[] = [];
+  for (let idx = 0; idx < scripts.length; idx += 1) {
+    const script = scripts[idx];
+    if (!isRecord(script)) {
+      result.push(script);
+      continue;
+    }
+    const childName = sanitizeFilename(String(script.name ?? "script"));
+    const childPrefix = `${prefix}_${idx + 1}_${childName}`;
+    if (Array.isArray(script.scripts)) {
+      result.push({
+        ...script,
+        scripts: await splitNestedScriptContents(script.scripts, fullPath, childPrefix),
+      });
+      continue;
+    }
+    if (typeof script.content !== "string") {
+      result.push(script);
+      continue;
+    }
+    const jsFilename = `${childPrefix}.js`;
+    await writeValue(script.content, path.join(fullPath, jsFilename), "string");
+    result.push({ ...script, content: jsFilename });
+  }
+  return result;
+}
+
+/**
+ * 反向回填：把 .md/.js 内容文件读回 item.content。
+ * - 显式引用（content 为以 .md/.js 结尾的文件名）优先；
+ * - 否则回退到同 basename 内容文件；
+ * - 内联非引用内容（不以对应扩展名结尾的字符串）原样保留；
+ * - split_content_to_js 时递归处理文件夹内嵌套脚本（按 YAML 中 content 引用回填）。
+ */
+async function maybeHydrateContentFile(
   item: unknown,
   config: FieldConfig,
   valueType: string,
   fullPath: string,
   yamlFilename: string,
 ): Promise<unknown> {
-  if (!config.split_content_to_md || valueType !== "dict" || !isRecord(item)) {
+  const jsMode = config.split_content_to_js === true;
+  if ((!config.split_content_to_md && !jsMode) || valueType !== "dict" || !isRecord(item)) {
     return item;
   }
 
-  if (typeof item.content === "string" && !item.content.toLowerCase().endsWith(".md")) {
-    return item;
+  const ext = jsMode ? ".js" : ".md";
+  if (typeof item.content === "string" && !item.content.toLowerCase().endsWith(ext)) {
+    // 内联内容（非文件引用）：不拆分；js 模式仍需递归处理文件夹
+    return jsMode && Array.isArray(item.scripts)
+      ? { ...item, scripts: await hydrateNestedScriptContents(item.scripts, fullPath) }
+      : item;
   }
 
   const candidates = [
     typeof item.content === "string" ? item.content : null,
-    `${path.parse(yamlFilename).name}.md`,
+    `${path.parse(yamlFilename).name}${ext}`,
   ].filter((name): name is string => !!name);
 
-  const markdownName = candidates.find((name) => existsSync(path.join(fullPath, name)));
-  if (!markdownName) {
-    return item;
+  let hydrated: Record<string, unknown> = item;
+  const contentName = candidates.find((name) => existsSync(path.join(fullPath, name)));
+  if (contentName) {
+    const contentPath = path.join(fullPath, contentName);
+    const content = await readValue(contentPath, "string");
+    hydrated = { ...hydrated, content: String(content ?? "") };
   }
 
-  const markdownPath = path.join(fullPath, markdownName);
-  const markdownContent = await readValue(markdownPath, "string");
-  return { ...item, content: String(markdownContent ?? "") };
+  if (jsMode && Array.isArray(hydrated.scripts)) {
+    return {
+      ...hydrated,
+      scripts: await hydrateNestedScriptContents(hydrated.scripts, fullPath),
+    };
+  }
+  return hydrated;
+}
+
+/**
+ * 递归回填文件夹内嵌套脚本 content：按 YAML 中的 .js 引用读取文件内容；
+ * 内联（非 .js 引用）或引用文件缺失时原样保留。
+ */
+async function hydrateNestedScriptContents(
+  scripts: unknown[],
+  fullPath: string,
+): Promise<unknown[]> {
+  const result: unknown[] = [];
+  for (const script of scripts) {
+    if (!isRecord(script)) {
+      result.push(script);
+      continue;
+    }
+    if (Array.isArray(script.scripts)) {
+      result.push({
+        ...script,
+        scripts: await hydrateNestedScriptContents(script.scripts, fullPath),
+      });
+      continue;
+    }
+    if (typeof script.content !== "string" || !script.content.toLowerCase().endsWith(".js")) {
+      result.push(script);
+      continue;
+    }
+    const contentPath = path.join(fullPath, script.content);
+    if (existsSync(contentPath)) {
+      const content = await readValue(contentPath, "string");
+      result.push({ ...script, content: String(content ?? "") });
+    } else {
+      result.push(script);
+    }
+  }
+  return result;
 }
 
 export async function dumpArrayField(
@@ -407,9 +517,23 @@ export async function dumpArrayField(
 
       const targetDir = pathChain ? path.join(fullPath, ...pathChain.split("/")) : fullPath;
 
-      const outputValue = await maybeSplitContentToMarkdown(item, config, valueType, targetDir, filename);
+      const outputValue = await maybeSplitContentToFile(item, config, valueType, targetDir, filename);
       const filePath = path.join(targetDir, filename);
       await writeValue(outputValue, filePath, valueType, storageFormat);
+
+      // jsMode + yaml 存储：清除同 basename 的旧 .json（旧 JSON 拆分格式残留），
+      // 避免迁移期同一脚本 .json/.yaml 并存导致 load 重复（迁移收敛）
+      if (
+        valueType === "dict" &&
+        storageFormat === "yaml" &&
+        config.split_content_to_js === true &&
+        /\.ya?ml$/i.test(filename)
+      ) {
+        const legacyJson = path.join(targetDir, `${path.parse(filename).name}.json`);
+        if (existsSync(legacyJson)) {
+          await unlink(legacyJson);
+        }
+      }
     }
 
     return;
@@ -594,21 +718,33 @@ export async function loadArrayField(
   const storageFormat = resolveStorageFormat(config);
   const isWorldBookEntries = isWorldBookEntriesContext(fieldName, valueType, config);
 
-  const entries = (
-    isWorldBookEntries
-      ? await listRelativeFilesRecursively(fullPath)
-      : (await readdir(fullPath, { withFileTypes: true }))
-          .filter((entry) => entry.isFile())
-          .map((entry) => entry.name)
-  )
+  const allNames = isWorldBookEntries
+    ? await listRelativeFilesRecursively(fullPath)
+    : (await readdir(fullPath, { withFileTypes: true }))
+        .filter((entry) => entry.isFile())
+        .map((entry) => entry.name);
+
+  // yaml 存储：额外兼容历史 .json 文件（tavern_helper 脚本从旧 JSON 拆分格式迁移）；
+  // 但当同 basename 的新格式 .yaml 已存在时忽略 .json，避免迁移期同一脚本重复加载
+  const yamlBasenames = new Set(
+    allNames
+      .filter((name) => /\.ya?ml$/i.test(name))
+      .map((name) => path.parse(name).name),
+  );
+
+  const entries = allNames
     .filter((filename) => {
+      const lower = filename.toLowerCase();
       if (valueType !== "dict") {
         return true;
       }
       if (storageFormat === "json") {
-        return filename.endsWith(".json");
+        return lower.endsWith(".json");
       }
-      return filename.endsWith(".yaml") || filename.endsWith(".yml");
+      if (config.split_content_to_js === true && lower.endsWith(".json")) {
+        return !yamlBasenames.has(path.parse(filename).name);
+      }
+      return lower.endsWith(".yaml") || lower.endsWith(".yml");
     })
     .sort(compareArrayFilenames);
 
@@ -626,14 +762,14 @@ export async function loadArrayField(
     );
   }
 
-  const items: unknown[] = [];
+  const loaded: Array<{ filename: string; item: unknown }> = [];
   for (const filename of entries) {
     const absoluteFilePath = path.join(fullPath, filename);
     const yamlDirPath = path.dirname(absoluteFilePath);
     const yamlFilename = path.basename(filename);
 
     const rawItem = await readValue(absoluteFilePath, valueType, storageFormat);
-    let item = await maybeHydrateMarkdownContent(
+    let item = await maybeHydrateContentFile(
       rawItem,
       config,
       valueType,
@@ -656,8 +792,57 @@ export async function loadArrayField(
     }
 
     if (item || valueType === "string") {
-      items.push(item);
+      loaded.push({ filename, item });
     }
+  }
+
+  let items = loaded.map((entry) => entry.item);
+
+  // 迁移收敛（jsMode + yaml 存储）：旧 .json 条目若与 .yaml 条目身份重复
+  // （id 一致；无 id 时 name 一致），丢弃 .json 条目。覆盖脚本数组在迁移后
+  // 被编辑的场景：zfill 宽度变化（1_s1.json vs 001_s1.yaml）与重排
+  // （2_X.json 陈旧 vs 4_X.yaml 新鲜）都会令 basename 匹配失效，只能按身份去重。
+  if (
+    config.split_content_to_js === true &&
+    valueType === "dict" &&
+    storageFormat === "yaml" &&
+    loaded.some((entry) => /\.json$/i.test(entry.filename)) &&
+    loaded.some((entry) => /\.ya?ml$/i.test(entry.filename))
+  ) {
+    const isYamlEntry = (entry: { filename: string }): boolean =>
+      /\.ya?ml$/i.test(entry.filename);
+    const yamlIds = new Set(
+      loaded
+        .filter(isYamlEntry)
+        .map((entry) => entry.item)
+        .filter((item): item is Record<string, unknown> => isRecord(item))
+        .map((item) => item.id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    );
+    const yamlNames = new Set(
+      loaded
+        .filter(isYamlEntry)
+        .map((entry) => entry.item)
+        .filter((item): item is Record<string, unknown> => isRecord(item))
+        .map((item) => item.name)
+        .filter((name): name is string => typeof name === "string" && name.length > 0),
+    );
+    items = loaded
+      .filter((entry) => {
+        if (!/\.json$/i.test(entry.filename) || !isRecord(entry.item)) {
+          return true;
+        }
+        const id = typeof entry.item.id === "string" ? entry.item.id : "";
+        const name = typeof entry.item.name === "string" ? entry.item.name : "";
+        if (id && yamlIds.has(id)) {
+          return false;
+        }
+        if (!id && name && yamlNames.has(name)) {
+          return false;
+        }
+        return true;
+      })
+      .map((entry) => entry.item);
   }
 
   if (isWorldBookEntries) {

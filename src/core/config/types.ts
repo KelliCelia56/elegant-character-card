@@ -10,7 +10,14 @@ export interface FieldConfig {
   storage_format?: "yaml" | "json";
   /** 覆盖默认的 fieldName 作为存储目录名 */
   directory?: string;
+  /** 拆分 dict 条目的 content 字段为同 basename 的 .md 文件（world_book 条目用） */
   split_content_to_md?: boolean;
+  /**
+   * 拆分 dict 条目的 content 字段为同 basename 的 .js 文件（tavern_helper 脚本用）；
+   * 文件夹元素（含 scripts 数组）递归拆分，嵌套脚本 content 写为
+   * {父前缀}_{idx}_{name}.js 并在 YAML 中保留文件名引用
+   */
+  split_content_to_js?: boolean;
   fields?: Record<string, FieldConfig>;
 }
 

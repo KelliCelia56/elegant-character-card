@@ -78,8 +78,10 @@ export const DEFAULT_CONFIG: AppConfig = {
         enabled: true,
         type: "nested",
         fields: {
-          // 酒馆助手脚本统一走新字段 tavern_helper.scripts 的 JSON 目录拆分
-          // （JS-Slash-Runner v4.9+ 原生字段，脚本 JSON 可被插件直接导入）。
+          // 酒馆助手脚本统一走新字段 tavern_helper.scripts 的「YAML + JS」拆分：
+          //   {idx}_{name}.yaml 只存元数据（name/enabled/button/...，不含 content），
+          //   同 basename 的 {idx}_{name}.js 存原始脚本内容（无 JSON 转义，方便阅读修改）；
+          //   文件夹内嵌套脚本 content 拆为 {文件夹basename}_{idx}_{name}.js，YAML 中写文件名引用。
           // 旧字段 TavernHelper_scripts 不再默认拆分（历史遗留，插件会迁移到新字段）。
           tavern_helper: {
             enabled: true,
@@ -88,9 +90,10 @@ export const DEFAULT_CONFIG: AppConfig = {
               scripts: {
                 enabled: true,
                 type: "array",
-                storage_format: "json",
+                storage_format: "yaml",
                 directory: "scripts",
-                file_pattern: "{idx}_{name}.json",
+                file_pattern: "{idx}_{name}.yaml",
+                split_content_to_js: true,
                 value_type: "dict",
               },
             },

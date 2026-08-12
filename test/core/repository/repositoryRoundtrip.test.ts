@@ -97,7 +97,9 @@ describe("repositorize + rebuildCard", () => {
               _filename: "1_正则脚本1",
             },
           ],
-          // 酒馆助手新版字段：scripts 走 JSON 目录（extensions/tavern_helper/TavernHelperScripts/），
+          // 酒馆助手新版字段：scripts 走「YAML 元数据 + JS 内容」拆分
+          // （extensions/tavern_helper/scripts/{idx}_{name}.yaml + 同 basename .js），
+          // 文件夹内嵌套脚本 content 拆为 {文件夹basename}_{idx}_{name}.js 并在 YAML 写引用；
           // variables 保留内联；_filename 为 dump/load 通道字段
           tavern_helper: {
             scripts: [
@@ -106,12 +108,36 @@ describe("repositorize + rebuildCard", () => {
                 enabled: true,
                 name: "tavern-new-script",
                 id: "new-1111-2222-3333-4444-555555555555",
-                content: "console.log('new')",
+                // 多行 JS + 引号/反引号/中文：验证原始字节无损（不再被 JSON 转义）
+                content:
+                  "const msg = `你好\n世界`;\n// \"quoted\"\nif (x) { console.log(msg); }",
                 info: "",
                 button: { enabled: true, buttons: [] },
                 data: {},
                 export_with: { data: true, button: true },
                 _filename: "1_tavern-new-script",
+              },
+              {
+                type: "folder",
+                enabled: true,
+                name: "工具",
+                id: "folder-new-1",
+                icon: "🔧",
+                color: "#ffffff",
+                scripts: [
+                  {
+                    type: "script",
+                    enabled: true,
+                    name: "子脚本",
+                    id: "new-2222-3333-4444-5555-666666666666",
+                    content: "alert('子')",
+                    info: "",
+                    button: { enabled: true, buttons: [] },
+                    data: {},
+                    export_with: { data: true, button: true },
+                  },
+                ],
+                _filename: "2_工具",
               },
             ],
             variables: { foo: "bar" },
@@ -186,11 +212,50 @@ describe("repositorize + rebuildCard", () => {
       path.join(repoPath, "extensions", "regex_scripts"),
     );
     expect(regexScripts.some((name) => name === "1_正则脚本1.yaml")).toBe(true);
-    // tavern_helper.scripts 以新格式 JSON 落盘（相对 tavern_helper/ 的目录，供酒馆助手插件直接导入）
+    // tavern_helper.scripts：每条脚本拆为 YAML 元数据 + 同 basename 的 .js 内容文件；
+    // 文件夹内嵌套脚本 content 拆为 {文件夹basename}_{idx}_{name}.js 并在 YAML 中写引用
     const tavernHelperScripts = await readdir(
-      path.join(repoPath, "extensions", "tavern_helper", "TavernHelperScripts"),
+      path.join(repoPath, "extensions", "tavern_helper", "scripts"),
     );
-    expect(tavernHelperScripts.some((name) => name === "1_tavern-new-script.json")).toBe(true);
+    expect(tavernHelperScripts.some((name) => name === "1_tavern-new-script.yaml")).toBe(true);
+    expect(tavernHelperScripts.some((name) => name === "1_tavern-new-script.js")).toBe(true);
+    expect(tavernHelperScripts.some((name) => name === "2_工具.yaml")).toBe(true);
+    expect(tavernHelperScripts.some((name) => name === "2_工具_1_子脚本.js")).toBe(true);
+
+    // 顶层脚本：YAML 不含 content 字段
+    const tavernScriptYaml = YAML.parse(
+      await readFile(
+        path.join(repoPath, "extensions", "tavern_helper", "scripts", "1_tavern-new-script.yaml"),
+        "utf-8",
+      ),
+    ) as Record<string, unknown>;
+    expect("content" in tavernScriptYaml).toBe(false);
+    expect(tavernScriptYaml.name).toBe("tavern-new-script");
+
+    // 顶层脚本：.js 文件为原始字节（多行/引号/反引号不被转义）
+    const tavernScriptJs = await readFile(
+      path.join(repoPath, "extensions", "tavern_helper", "scripts", "1_tavern-new-script.js"),
+      "utf-8",
+    );
+    expect(tavernScriptJs).toBe(
+      "const msg = `你好\n世界`;\n// \"quoted\"\nif (x) { console.log(msg); }",
+    );
+
+    // 文件夹：YAML 内嵌套脚本 content 为 .js 文件引用
+    const tavernFolderYaml = YAML.parse(
+      await readFile(
+        path.join(repoPath, "extensions", "tavern_helper", "scripts", "2_工具.yaml"),
+        "utf-8",
+      ),
+    ) as Record<string, unknown>;
+    const nestedScript = (tavernFolderYaml.scripts as Record<string, unknown>[])[0];
+    expect(nestedScript.content).toBe("2_工具_1_子脚本.js");
+    expect(
+      await readFile(
+        path.join(repoPath, "extensions", "tavern_helper", "scripts", "2_工具_1_子脚本.js"),
+        "utf-8",
+      ),
+    ).toBe("alert('子')");
     expect(
       existsSync(path.join(repoPath, "world_book", "entries", "设定", "组织", "7_city.yaml")),
     ).toBe(true);

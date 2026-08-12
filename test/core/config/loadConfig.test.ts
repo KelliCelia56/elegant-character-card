@@ -53,7 +53,7 @@ describe("loadConfig", () => {
     expect(config.repositorize.fields.personality.filename).toBe("personality.md");
   });
 
-  it("部分覆盖 TavernHelper_scripts 时，应保留其余默认配置", async () => {
+  it("部分覆盖 tavern_helper.scripts 时，应保留其余默认配置", async () => {
     const dir = await createTempDir();
     const configPath = path.join(dir, "custom.yaml");
 
@@ -64,19 +64,23 @@ describe("loadConfig", () => {
         "  fields:",
         "    extensions:",
         "      fields:",
-        "        TavernHelper_scripts:",
-        "          enabled: false",
+        "        tavern_helper:",
+        "          fields:",
+        "            scripts:",
+        "              enabled: false",
       ].join("\n"),
       "utf-8",
     );
 
     const config = await loadConfig(configPath);
-    const scripts = config.repositorize.fields.extensions.fields.TavernHelper_scripts;
+    const scripts =
+      config.repositorize.fields.extensions.fields.tavern_helper.fields.scripts;
 
     expect(scripts.enabled).toBe(false);
-    expect(scripts.storage_format).toBe("json");
-    expect(scripts.directory).toBe("TavernHelperScripts");
-    expect(scripts.file_pattern).toBe("{idx}_{name}.json");
+    expect(scripts.storage_format).toBe("yaml");
+    expect(scripts.directory).toBe("scripts");
+    expect(scripts.file_pattern).toBe("{idx}_{name}.yaml");
+    expect(scripts.split_content_to_js).toBe(true);
     expect(scripts.value_type).toBe("dict");
     expect(config.repositorize.fields.extensions.fields.regex_scripts).toBeDefined();
   });
@@ -102,6 +106,7 @@ describe("loadConfig", () => {
     expect(extensions.enabled).toBe(true);
     expect(extensions.type).toBe("nested");
     expect(extensions.fields.regex_scripts.file_pattern).toBe("{idx}_{name}.yaml");
-    expect(extensions.fields.TavernHelper_scripts.storage_format).toBe("json");
+    expect(extensions.fields.tavern_helper.fields.scripts.storage_format).toBe("yaml");
+    expect(extensions.fields.tavern_helper.fields.scripts.split_content_to_js).toBe(true);
   });
 });

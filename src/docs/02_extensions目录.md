@@ -99,3 +99,59 @@ macroMode: none
 minDepth: null
 maxDepth: null
 ```
+
+## 6. `extensions/tavern_helper/` 酒馆助手脚本（JS-Slash-Runner）
+
+`extensions/tavern_helper/_metadata.yaml` 中 `scripts` 字段是路径标记，指向 `scripts/` 目录；`variables` 等其他子字段保留内联。
+
+**每条脚本拆成两个同 basename 的文件**（不再是一个 JSON）：
+
+| 文件 | 内容 |
+|---|---|
+| `scripts/{idx}_{name}.yaml` | 元数据：`type / enabled / name / id / info / button / data / export_with`（**不含 `content`**） |
+| `scripts/{idx}_{name}.js` | 原始脚本内容，**无 JSON 转义**（换行、引号、反引号原样保留），可直接阅读/修改 |
+
+`build` 时自动把 `.js` 内容回填进 `content` 字段，重建出与原始卡等价的脚本。
+
+### 文件夹（`type: folder`）
+
+文件夹元素同样落在单个 `.yaml`（含 `icon / color / scripts` 嵌套数组），但**嵌套脚本的 content 也会被拆分**：
+
+- 嵌套脚本 content → `scripts/{文件夹basename}_{idx}_{name}.js`
+- 文件夹 `.yaml` 中嵌套脚本的 `content` 字段保留**文件名引用**（如 `content: 1_工具_1_子脚本.js`），`build` 时按引用回填
+
+### 示例
+
+`1_打招呼.yaml`：
+
+```yaml
+type: script
+enabled: true
+name: 打招呼
+id: 11111111-2222-3333-4444-555555555555
+info: 测试脚本
+button:
+  enabled: false
+  buttons:
+    - name: 运行
+      visible: true
+data:
+  key: value
+export_with:
+  data: true
+  button: true
+```
+
+`1_打招呼.js`：
+
+```js
+const msg = `你好
+世界`;
+// 引号、反引号、换行都无需转义
+console.log(msg);
+```
+
+### 注意事项
+
+- 若在 `.yaml` 里直接把脚本内容写进 `content` 字段（不是 `.js` 文件名引用），`build` 会**原样保留**该内联内容，不强制拆分。
+- 旧版仓库的 `scripts/*.json`（单 JSON 文件格式）仍可被 `build` 读取（自动迁移），下次 `ecc repo` 时会落盘为新格式。

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import YAML from "yaml";
 
 import type { FieldConfig } from "../../../src/core/config/types.js";
 import {
@@ -130,5 +131,252 @@ describe("fieldHandlers JSON 存储格式（storage_format: json）", () => {
 
     await expect(loadArrayField(config, basePath, "extensions")).rejects.toThrow("broken.json");
     await expect(loadArrayField(config, basePath, "extensions")).rejects.toThrow("不是有效 JSON");
+  });
+});
+
+function jsSplitArrayConfig(overrides: Partial<FieldConfig> = {}): FieldConfig {
+  return {
+    enabled: true,
+    type: "array",
+    storage_format: "yaml",
+    directory: "scripts",
+    file_pattern: "{idx}_{name}.yaml",
+    split_content_to_js: true,
+    value_type: "dict",
+    ...overrides,
+  };
+}
+
+describe("fieldHandlers split_content_to_js（tavern_helper 脚本 JS+YAML 拆分）", () => {
+  it("dump 把 content 拆为同 basename 的 .js 文件，YAML 只留元数据", async () => {
+    const basePath = await createTempDir();
+
+    await dumpArrayField(
+      [{ type: "script", name: "hello", content: "const a = 1;\nconsole.log(a);" }],
+      jsSplitArrayConfig(),
+      basePath,
+      "scripts",
+    );
+
+    expect(existsSync(path.join(basePath, "scripts", "1_hello.yaml"))).toBe(true);
+    expect(existsSync(path.join(basePath, "scripts", "1_hello.js"))).toBe(true);
+
+    const yamlObj = YAML.parse(
+      await readFile(path.join(basePath, "scripts", "1_hello.yaml"), "utf-8"),
+    ) as Record<string, unknown>;
+    expect(yamlObj).not.toHaveProperty("content");
+    expect(yamlObj.type).toBe("script");
+    expect(yamlObj.name).toBe("hello");
+
+    const js = await readFile(path.join(basePath, "scripts", "1_hello.js"), "utf-8");
+    expect(js).toBe("const a = 1;\nconsole.log(a);");
+  });
+
+  it("dump 递归拆分文件夹内脚本 content 为独立 .js 并在 YAML 写引用", async () => {
+    const basePath = await createTempDir();
+
+    const folder = {
+      type: "folder",
+      name: "工具",
+      scripts: [{ type: "script", name: "子", content: "alert(1)" }],
+    };
+    await dumpArrayField([folder], jsSplitArrayConfig(), basePath, "scripts");
+
+    expect(existsSync(path.join(basePath, "scripts", "1_工具_1_子.js"))).toBe(true);
+    expect(
+      await readFile(path.join(basePath, "scripts", "1_工具_1_子.js"), "utf-8"),
+    ).toBe("alert(1)");
+
+    const folderObj = YAML.parse(
+      await readFile(path.join(basePath, "scripts", "1_工具.yaml"), "utf-8"),
+    ) as { scripts: Record<string, unknown>[] };
+    expect(folderObj.scripts[0].content).toBe("1_工具_1_子.js");
+  });
+
+  it("load 从同 basename .js 回填 content", async () => {
+    const basePath = await createTempDir();
+    const dir = path.join(basePath, "scripts");
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, "1_hello.yaml"), "type: script\nname: hello\n", "utf-8");
+    await writeFile(path.join(dir, "1_hello.js"), "console.log('x')", "utf-8");
+
+    const items = await loadArrayField(jsSplitArrayConfig(), basePath, "scripts");
+    expect(items).toHaveLength(1);
+    expect((items[0] as Record<string, unknown>).content).toBe("console.log('x')");
+  });
+
+  it("load 递归回填文件夹内脚本 content（按 YAML 引用）", async () => {
+    const basePath = await createTempDir();
+    const dir = path.join(basePath, "scripts");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      path.join(dir, "1_工具.yaml"),
+      [
+        "type: folder",
+        "name: 工具",
+        "scripts:",
+        "  - type: script",
+        "    name: 子",
+        "    content: 1_工具_1_子.js",
+      ].join("\n"),
+      "utf-8",
+    );
+    await writeFile(path.join(dir, "1_工具_1_子.js"), "alert(2)", "utf-8");
+
+    const items = await loadArrayField(jsSplitArrayConfig(), basePath, "scripts");
+    expect(items).toHaveLength(1);
+    const folder = items[0] as { scripts: Record<string, unknown>[] };
+    expect(folder.scripts[0].content).toBe("alert(2)");
+  });
+
+  it("load 兼容旧 .json 脚本（迁移），且内联非 .js content 原样保留", async () => {
+    const basePath = await createTempDir();
+    const dir = path.join(basePath, "scripts");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      path.join(dir, "9_old.json"),
+      JSON.stringify({ type: "script", name: "old", content: "old()" }),
+      "utf-8",
+    );
+    await writeFile(
+      path.join(dir, "1_inline.yaml"),
+      "type: script\nname: inline\ncontent: inline code\n",
+      "utf-8",
+    );
+
+    const items = await loadArrayField(jsSplitArrayConfig(), basePath, "scripts");
+    expect(items).toHaveLength(2);
+    const old = items.find((i) => (i as Record<string, unknown>).name === "old") as Record<
+      string,
+      unknown
+    >;
+    expect(old.content).toBe("old()");
+    const inline = items.find(
+      (i) => (i as Record<string, unknown>).name === "inline",
+    ) as Record<string, unknown>;
+    expect(inline.content).toBe("inline code");
+  });
+
+  it("dump 重写时清除同 basename 的旧 .json（迁移收敛，避免重复加载）", async () => {
+    const basePath = await createTempDir();
+    const dir = path.join(basePath, "scripts");
+    await mkdir(dir, { recursive: true });
+    // 模拟旧格式残留：同 basename 的旧 .json（迁移后第一次 repo 重写前的状态）
+    await writeFile(
+      path.join(dir, "1_old.json"),
+      JSON.stringify({ type: "script", name: "old", content: "old()" }),
+      "utf-8",
+    );
+
+    // 重新 dump（等价于 ecc repo 对迁移仓库的重写）
+    await dumpArrayField(
+      [{ type: "script", name: "old", content: "old()", _filename: "1_old" }],
+      jsSplitArrayConfig(),
+      basePath,
+      "scripts",
+    );
+
+    expect(existsSync(path.join(dir, "1_old.json"))).toBe(false);
+    expect(existsSync(path.join(dir, "1_old.yaml"))).toBe(true);
+    expect(existsSync(path.join(dir, "1_old.js"))).toBe(true);
+  });
+
+  it("load 时同 basename 已有新格式 .yaml 则忽略旧 .json（不产生重复条目）", async () => {
+    const basePath = await createTempDir();
+    const dir = path.join(basePath, "scripts");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      path.join(dir, "9_old.json"),
+      JSON.stringify({ type: "script", name: "old", content: "old()" }),
+      "utf-8",
+    );
+    await writeFile(path.join(dir, "9_old.yaml"), "type: script\nname: old\n", "utf-8");
+    await writeFile(path.join(dir, "9_old.js"), "newContent()", "utf-8");
+
+    const items = await loadArrayField(jsSplitArrayConfig(), basePath, "scripts");
+    expect(items).toHaveLength(1);
+    expect((items[0] as Record<string, unknown>).content).toBe("newContent()");
+  });
+
+  it("load 纯旧 .json（无同 basename yaml）仍可迁移加载", async () => {
+    const basePath = await createTempDir();
+    const dir = path.join(basePath, "scripts");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      path.join(dir, "9_old.json"),
+      JSON.stringify({ type: "script", name: "old", content: "old()" }),
+      "utf-8",
+    );
+
+    const items = await loadArrayField(jsSplitArrayConfig(), basePath, "scripts");
+    expect(items).toHaveLength(1);
+    expect((items[0] as Record<string, unknown>).content).toBe("old()");
+  });
+
+  it("load 迁移去重：zfill 宽度变化（旧 1_s1.json vs 新 001_s1.yaml，身份相同）只保留 yaml 条目", async () => {
+    const basePath = await createTempDir();
+    const dir = path.join(basePath, "scripts");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      path.join(dir, "1_s1.json"),
+      JSON.stringify({ type: "script", name: "s1", id: "sid-1", content: "stale()" }),
+      "utf-8",
+    );
+    await writeFile(path.join(dir, "001_s1.yaml"), "type: script\nname: s1\nid: sid-1\n", "utf-8");
+    await writeFile(path.join(dir, "001_s1.js"), "fresh()", "utf-8");
+
+    const items = await loadArrayField(jsSplitArrayConfig(), basePath, "scripts");
+    expect(items).toHaveLength(1);
+    const s1 = items[0] as Record<string, unknown>;
+    expect(s1.name).toBe("s1");
+    expect(s1.content).toBe("fresh()");
+  });
+
+  it("load 迁移去重：重排场景（旧 2_X.json 陈旧内容 vs 新 4_X.yaml 同身份）只保留新内容", async () => {
+    const basePath = await createTempDir();
+    const dir = path.join(basePath, "scripts");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      path.join(dir, "2_X.json"),
+      JSON.stringify({ type: "script", name: "X", id: "xid-1", content: "STALE()" }),
+      "utf-8",
+    );
+    await writeFile(path.join(dir, "4_X.yaml"), "type: script\nname: X\nid: xid-1\n", "utf-8");
+    await writeFile(path.join(dir, "4_X.js"), "FRESH()", "utf-8");
+
+    const items = await loadArrayField(jsSplitArrayConfig(), basePath, "scripts");
+    expect(items).toHaveLength(1);
+    expect((items[0] as Record<string, unknown>).content).toBe("FRESH()");
+  });
+
+  it("load 迁移去重：同名但 id 不同的条目是不同脚本，都应保留", async () => {
+    const basePath = await createTempDir();
+    const dir = path.join(basePath, "scripts");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      path.join(dir, "2_X.json"),
+      JSON.stringify({ type: "script", name: "X", id: "aaa", content: "jsonOne()" }),
+      "utf-8",
+    );
+    await writeFile(path.join(dir, "4_X.yaml"), "type: script\nname: X\nid: bbb\n", "utf-8");
+
+    const items = await loadArrayField(jsSplitArrayConfig(), basePath, "scripts");
+    expect(items).toHaveLength(2);
+  });
+
+  it("load 大小写：游离 .YAML 与 .json 同 basename 时，.YAML 被加载且 .json 被压制（不丢条目）", async () => {
+    const basePath = await createTempDir();
+    const dir = path.join(basePath, "scripts");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      path.join(dir, "9_a.json"),
+      JSON.stringify({ type: "script", name: "a", content: "json()" }),
+      "utf-8",
+    );
+    await writeFile(path.join(dir, "9_a.YAML"), "type: script\nname: a\ncontent: yamlBlock\n", "utf-8");
+
+    const items = await loadArrayField(jsSplitArrayConfig(), basePath, "scripts");
+    expect(items).toHaveLength(1);
+    expect((items[0] as Record<string, unknown>).content).toBe("yamlBlock");
   });
 });
