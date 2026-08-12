@@ -230,6 +230,14 @@ function cleanEntryToLegacy(entry: AnyRecord, displayIndex: number): AnyRecord {
     extensions._filename = entry._filename.trim();
   }
 
+  // other.extensions 中未被显式 pick 的扩展键透传回输出（如第三方插件字段 cfSortKey）——
+  // 保证"other.extensions 是反向构建扩展字段的唯一数据源"成立，避免 repo→build 丢字段。
+  for (const [key, value] of Object.entries(sourceExt)) {
+    if (!(key in extensions) && value !== undefined) {
+      extensions[key] = value;
+    }
+  }
+
   // 严格按参考顺序构建 entry
   const legacy: AnyRecord = {
     id: idValue,
