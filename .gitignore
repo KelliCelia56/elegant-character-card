@@ -3,4 +3,6 @@ dist/
 coverage/
 *.log
 .DS_Store
+AGENTS.md
+.agents/
 测试文件夹
