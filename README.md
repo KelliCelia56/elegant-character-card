@@ -2,9 +2,16 @@
 
 `ecc` 把 SillyTavern 角色卡拆成 Markdown、YAML 和脚本文件。你可以单独改一句开场白、一条世界书设定或一段脚本，再打包成 PNG 或 JSON 导回酒馆。
 
-## 离线编辑器
+## 下载 v0.2.0
 
-下载 [ECC 文件工坊](./src/ecc-studio.html) 的 HTML 原文件，用手机或电脑浏览器打开即可离线编辑。构建后也可直接打开 `dist/ecc-studio.html`。
+| 想做什么 | 下载文件 | 怎么用 |
+| --- | --- | --- |
+| 在浏览器里编辑角色卡 | [ECC 文件工坊 · 单文件 HTML](https://github.com/KelliCelia56/elegant-character-card/releases/download/v0.2.0/ecc-studio.html) | 保存后用浏览器打开，支持离线使用 |
+| 在 Termux 或电脑上拆卡、校验、打包 | [elegant-character-card-0.2.0.tgz](https://github.com/KelliCelia56/elegant-character-card/releases/download/v0.2.0/elegant-character-card-0.2.0.tgz) | 需要 Node.js 20+ 和 npm，包内已含运行依赖 |
+
+[GitHub Release](https://github.com/KelliCelia56/elegant-character-card/releases/tag/v0.2.0) · [更新日志](./CHANGELOG.md) · [上游项目](https://github.com/Lianues/elegant-character-card)
+
+## 离线编辑器
 
 1. 点 **导入文件** 选择角色卡 PNG 或 JSON，或点 **新建空卡**。
 2. 在 **角色卡** 中修改设定和开场白。**世界书**、**正则脚本** 和 **酒馆助手** 各有独立编辑页。
@@ -12,19 +19,32 @@
 
 浏览器会在本机保存草稿。恢复草稿后若要沿用原图，请在导出页点 **选择 PNG 底图**，重新选取原卡。
 
-## 从源码安装 CLI
+## 在 Termux 安装命令行工具
 
-需要 Node.js 20+ 和 Git。[原项目](https://github.com/Lianues/elegant-character-card)和本分支的包版本均为 `0.1.9`。要使用本分支新增的命令，请从本仓库安装。
-
-Android 用户先在 Termux 运行 `pkg install nodejs-lts git` 和 `termux-setup-storage`，授权后把角色卡放在共享存储中。
+首次安装先运行 `pkg install nodejs-lts npm curl`。已有 Node.js 20+、npm 和 curl 的用户可以直接运行下面的命令。下载完成后，npm 可以离线安装。
 
 ```sh
 cd ~
-git clone https://github.com/KelliCelia56/elegant-character-card.git
-cd elegant-character-card
-npm ci
-npm run link
-ecc --help
+curl -fL --retry 3 -o elegant-character-card-0.2.0.tgz \
+  https://github.com/KelliCelia56/elegant-character-card/releases/download/v0.2.0/elegant-character-card-0.2.0.tgz &&
+npm install -g --offline --no-audit --no-fund ./elegant-character-card-0.2.0.tgz
+ecc --version
+```
+
+看到 `0.2.0` 即安装成功。若已用浏览器下载 TGZ 并放在手机的 Download 目录，可在授权共享存储后运行 `npm install -g --offline ~/storage/downloads/elegant-character-card-0.2.0.tgz`。
+
+第一次用 Termux 访问手机文件时，执行 `termux-setup-storage` 并授权。角色卡放在共享存储中，方便 MT 管理器直接编辑。
+
+### 让 AI 帮你安装
+
+把下面这段话发给能操作你设备终端的 AI。
+
+```text
+请在我的 Termux 中安装 Elegant Character Card 0.2.0。先检查 Node.js（需 20+）、npm、curl 和现有 ecc 命令的位置，只补装缺少的工具。
+从本项目 GitHub Release 下载这个安装包到 Termux 主目录：
+https://github.com/KelliCelia56/elegant-character-card/releases/download/v0.2.0/elegant-character-card-0.2.0.tgz
+用 npm install -g --offline 安装下载的本地 .tgz 文件。如果已有手写启动脚本或其他同名命令，请保留它，遇到冲突先告诉我。
+安装后运行 command -v ecc、ecc --version 和 ecc --help，确认版本为 0.2.0，并告诉我安装路径和验证结果。请保留我的角色卡和备份文件。
 ```
 
 ## 用 Termux 和 MT 管理器修改角色卡
@@ -64,13 +84,6 @@ ecc build -f png -o ../Mira2
 
 运行 `ecc info ../Mira2.png --entries`，可核对导出后每条世界书设定的启用状态、关键词、位置和深度。
 
-## 相比上游 0.1.9 的改进
-
-- 导入 **V2 角色卡**时会保留开场白、备选问候和内嵌世界书。缺少 ID 的条目按顺序编号，避免拆分时互相覆盖。
-- **`ecc validate`** 可直接检查角色卡或世界书目录，YAML 解析错误会标出文件和行列。**`ecc lint`** 检查世界书索引、空关键词、空正文和正则脚本重名等问题。
-- **酒馆助手脚本**拆到 `extensions/tavern_helper/scripts/`，配置存为 YAML，源码存为 JS。支持嵌套文件夹，也能读回早期版本拆出的 JSON 脚本。
-- 构建时自动补齐**世界书绑定**。如果 `extensions.world` 为空，`ecc` 会填入内嵌世界书名。条目中的第三方扩展字段也会随卡导出。
-
 ## 常用命令
 
 以下命令在 `Mira/` 的上级目录运行。
@@ -85,3 +98,16 @@ ecc build -f png -o ../Mira2
 | 拆分、重建独立世界书 | `ecc world-book repo book.json -o lore` → `ecc world-book build lore -o edited.json` |
 
 字段说明见[角色卡仓库文档](./src/docs/README.md)和[独立世界书文档](./src/docs/worldBook/README.md)，拆卡时也会复制到生成目录的 `docs/` 下。
+
+## 从源码安装
+
+需要 Node.js 20+、npm 和 Git。在 Termux 中将源码放在主目录下。
+
+```sh
+cd ~
+git clone https://github.com/KelliCelia56/elegant-character-card.git
+cd elegant-character-card
+npm ci
+npm run link
+ecc --help
+```
