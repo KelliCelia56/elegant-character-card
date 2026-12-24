@@ -732,9 +732,15 @@ export async function loadArrayField(
       .map((name) => path.parse(name).name),
   );
 
+  const isGreeting = fieldName === "message" || fieldName === "group_only_greetings";
+  const skipped: string[] = [];
   const entries = allNames
     .filter((filename) => {
       const lower = filename.toLowerCase();
+      if (isGreeting && valueType === "string" && !lower.endsWith(".md")) {
+        skipped.push(filename);
+        return false;
+      }
       if (valueType !== "dict") {
         return true;
       }
@@ -747,6 +753,10 @@ export async function loadArrayField(
       return lower.endsWith(".yaml") || lower.endsWith(".yml");
     })
     .sort(compareArrayFilenames);
+
+  if (skipped.length > 0) {
+    console.warn(`⚠️ 警告：已跳过 ${fullPath} 中的非 Markdown 文件：${skipped.join("、")}`);
+  }
 
   if (fieldName === "message") {
     const invalid = entries.filter((filename) => !/^\d+\.md$/i.test(filename));

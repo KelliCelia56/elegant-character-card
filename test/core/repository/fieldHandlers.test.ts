@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import YAML from "yaml";
 
 import type { FieldConfig } from "../../../src/core/config/types.js";
@@ -26,6 +26,37 @@ afterEach(async () => {
       await rm(dir, { recursive: true, force: true });
     }),
   );
+});
+
+describe("开场白目录", () => {
+  const config: FieldConfig = { enabled: true, type: "array", value_type: "string" };
+
+  it.each(["message", "group_only_greetings"])("%s 跳过非 .md 文件并汇总警告", async (field) => {
+    const basePath = await createTempDir();
+    const dir = path.join(basePath, field);
+    await mkdir(dir);
+    await writeFile(path.join(dir, "0.md"), "开场白");
+    await writeFile(path.join(dir, "0.md.bak"), "旧开场白");
+    await writeFile(path.join(dir, "notes.txt"), "笔记");
+    await writeFile(path.join(dir, "1.MD"), "备选问候");
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(await loadArrayField(config, basePath, field)).toEqual(["开场白", "备选问候"]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("0.md.bak"));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("notes.txt"));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("message 目录中的非数字 Markdown 文件名仍会报错", async () => {
+    const basePath = await createTempDir();
+    await mkdir(path.join(basePath, "message"));
+    await writeFile(path.join(basePath, "message", "开场白.md"), "内容");
+    await expect(loadArrayField(config, basePath, "message")).rejects.toThrow("开场白.md");
+  });
 });
 
 function jsonArrayConfig(overrides: Partial<FieldConfig> = {}): FieldConfig {
