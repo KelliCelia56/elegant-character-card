@@ -19,33 +19,141 @@
 
 浏览器会在本机保存草稿。恢复草稿后若要沿用原图，请在导出页点 **选择 PNG 底图**，重新选取原卡。
 
-## 在 Termux 安装命令行工具
+## 在 Termux 安装或升级 ecc
 
-首次安装先运行 `pkg install nodejs-lts npm curl`。已有 Node.js 20+、npm 和 curl 的用户可以直接运行下面的命令。下载完成后，npm 可以离线安装。
+把程序装到 `$PREFIX/opt/ecc`，让日常命令 `$PREFIX/bin/ecc` 始终指向这里。**首次安装或迁移旧入口时做完三步，以后升级只需重复第 1、3 步。**
+
+[复制 AI 安装或升级提示词](#让-ai-帮你安装或升级)
+
+### 1. 下载并安装指定版本
+
+需要 Node.js 20+、npm 和 curl。缺少工具时可运行 `pkg install nodejs-lts npm curl`。升级时从 [Releases](https://github.com/KelliCelia56/elegant-character-card/releases) 选择正式版，把第一行的版本号改成目标版本，省略开头的 `v`。
 
 ```sh
-cd ~
-curl -fL --retry 3 -o elegant-character-card-0.2.0.tgz \
-  https://github.com/KelliCelia56/elegant-character-card/releases/download/v0.2.0/elegant-character-card-0.2.0.tgz &&
-npm install -g --offline --no-audit --no-fund ./elegant-character-card-0.2.0.tgz
-ecc --version
+version=0.2.0
+file="elegant-character-card-$version.tgz"
+cd "$HOME" &&
+curl -fL --retry 3 -o "$file" \
+  "https://github.com/KelliCelia56/elegant-character-card/releases/download/v$version/$file" &&
+npm install -g --prefix "$PREFIX/opt/ecc" --offline --no-audit --no-fund "./$file" &&
+"$PREFIX/opt/ecc/bin/ecc" --version
 ```
 
-看到 `0.2.0` 即安装成功。若已用浏览器下载 TGZ 并放在手机的 Download 目录，可在授权共享存储后运行 `npm install -g --offline ~/storage/downloads/elegant-character-card-0.2.0.tgz`。
+若已用浏览器将同名文件保存到 Termux 主目录，可跳过下载。设置 `version` 和 `file`、执行 `cd "$HOME"` 后，从 `npm install` 那行开始运行。确认最后输出的是目标版本。
 
-第一次用 Termux 访问手机文件时，执行 `termux-setup-storage` 并授权。角色卡放在共享存储中，方便 MT 管理器直接编辑。
+### 2. 设置 ecc 入口（只做一次）
 
-### 让 AI 帮你安装
+```sh
+type -a ecc
+ls -ld "$PREFIX/bin/ecc"
+```
 
-把下面这段话发给能操作你设备终端的 AI。
+- 若两条命令都提示找不到，运行 `ln -s ../opt/ecc/bin/ecc "$PREFIX/bin/ecc"`。
+- 若 `readlink -f "$PREFIX/bin/ecc"` 与 `readlink -f "$PREFIX/opt/ecc/bin/ecc"` 的输出相同，直接到第 3 步。
+- 若 `ecc` 是写死旧项目路径的手写脚本或指向旧 ECC 的软链接，展开下方说明迁移。
+
+<details>
+<summary>手写启动脚本和旧软链接冲突，出现 Permission denied 时怎么处理？</summary>
+
+这次实测中，`$PREFIX/bin/ecc` 是手写的 Bash 脚本，直接调用旧项目的 `dist/cli/index.js`。另两个旧链接 `$PREFIX/bin/elegant-character-card` 和 `$PREFIX/lib/node_modules/elegant-character-card` 都无法移动。用第 1 步的独立目录安装后，只需切换 `ecc` 入口，可以保留旧链接和源码。
+
+先核对手写脚本中的路径或旧链接的目标。**确认入口属于旧 ECC 后**，在第 1 步的同一终端运行下方命令。它会核对版本、备份原入口，再切换到新链接。若脚本中使用了其他路径，请按实际情况调整检查条件。
+
+```sh
+(
+  set -u
+  bin="$PREFIX/bin/ecc"
+  target="$PREFIX/opt/ecc/bin/ecc"
+  test "$("$target" --version)" = "$version" || exit 1
+  if [ -L "$bin" ]; then
+    test "$bin" -ef "$target" && exit 0
+    readlink "$bin" | grep -Fq '/elegant-character-card/dist/cli/index.js' || exit 1
+  else
+    test -f "$bin" || exit 1
+    grep -Fq '/elegant-character-card/dist/cli/index.js' "$bin" || exit 1
+  fi
+  backup=$(mktemp -d "$HOME/.ecc-backup-XXXXXX") || exit 1
+  cp -Pp "$bin" "$backup/ecc" || exit 1
+  echo "旧入口已备份到 $backup/ecc"
+  ln -s ../opt/ecc/bin/ecc "$backup/next" &&
+  mv -T "$backup/next" "$bin" &&
+  test "$bin" -ef "$target"
+)
+```
+
+</details>
+
+### 3. 验证日常命令
+
+用平时输入的 `ecc` 验证。第一步的完整路径可以绕过写死的旧脚本，所以要再检查一次日常入口。
+
+```sh
+hash -r
+command -v ecc
+readlink -f "$PREFIX/bin/ecc"
+ecc --version
+ecc
+"$SHELL" -ic 'command -v ecc; ecc --version'
+```
+
+直接输入 `ecc` 应显示帮助。当前终端和新开的交互式 shell 都应命中 `$PREFIX/bin/ecc`，版本均为目标版本。软链接最终应指向 `$PREFIX/opt/ecc/lib/node_modules/elegant-character-card/dist/cli/index.js`。
+
+若仍显示旧版，用 `type -a ecc` 排查同名别名、函数和 PATH 顺序，检查 `~/.bashrc` 或 `~/.zshrc`，修正后重开终端再验证。
+
+首次访问手机文件时，执行 `termux-setup-storage` 并授权。将角色卡放在共享存储中，方便 MT 管理器直接编辑。
+
+### 让 AI 帮你安装或升级
+
+把对应的提示词发给能操作你设备终端的 AI。
+
+<details>
+<summary>首次安装 v0.2.0 的 AI 提示词</summary>
 
 ```text
-请在我的 Termux 中安装 Elegant Character Card 0.2.0。先检查 Node.js（需 20+）、npm、curl 和现有 ecc 命令的位置，只补装缺少的工具。
-从本项目 GitHub Release 下载这个安装包到 Termux 主目录：
-https://github.com/KelliCelia56/elegant-character-card/releases/download/v0.2.0/elegant-character-card-0.2.0.tgz
-用 npm install -g --offline 安装下载的本地 .tgz 文件。如果已有手写启动脚本或其他同名命令，请保留它，遇到冲突先告诉我。
-安装后运行 command -v ecc、ecc --version 和 ecc --help，确认版本为 0.2.0，并告诉我安装路径和验证结果。请保留我的角色卡和备份文件。
+请在我的 Termux 中安装 Elegant Character Card 0.2.0。
+
+1. 检查 Node.js 20+、npm 和 curl，只补装缺少的工具。
+   用 type -a ecc、command -v ecc 和 ls -ld "$PREFIX/bin/ecc" 检查已有命令。
+2. 下载到 Termux 主目录，核对 SHA-256 后再安装。
+   https://github.com/KelliCelia56/elegant-character-card/releases/download/v0.2.0/elegant-character-card-0.2.0.tgz
+   279c6bab7ae0393049401a1c17309b2ba9612f0494b352e61715d7f4e93a904e
+3. 用 npm install -g --prefix "$PREFIX/opt/ecc" --offline 安装下载的本地 .tgz。
+   确认 "$PREFIX/opt/ecc/bin/ecc" --version 输出 0.2.0。
+4. 将 "$PREFIX/bin/ecc" 链接到 ../opt/ecc/bin/ecc。已有正确链接就复用。
+   若是旧 ECC 手写脚本或旧 ECC 链接，先备份入口本身再切换。归属不明时先问我。
+   如果全局包和长命令的旧链接报 Permission denied，保留它们并继续用独立目录。
+5. 在当前终端执行 hash -r、command -v ecc、ecc --version 和 ecc --help。
+   再用 "$SHELL" -ic 'command -v ecc; ecc --version; ecc --help' 验证新终端。
+   两处都应经由 "$PREFIX/bin/ecc" 启动独立目录中的 0.2.0。
+   若仍命中旧版，排查别名、函数、PATH 和启动文件，修好后复测。
+保留我的角色卡、备份和源码，告诉我安装路径、备份位置和验证结果。
 ```
+
+</details>
+
+<details>
+<summary>升级到最新正式版的 AI 提示词</summary>
+
+```text
+请把我的 Termux 日常命令 ecc 升级到本仓库的最新正式版。
+https://github.com/KelliCelia56/elegant-character-card/releases/latest
+
+1. 记录 type -a ecc、command -v ecc、readlink -f "$PREFIX/bin/ecc" 和 ecc --version 的结果。
+   检查 Node.js 20+ 和 npm。保留可回退的旧版安装包或副本。
+2. 下载该 Release 的 elegant-character-card-<版本号>.tgz，核对 SHA-256。
+   用 npm install -g --prefix "$PREFIX/opt/ecc" --offline 安装本地包。
+   用 "$PREFIX/opt/ecc/bin/ecc" --version 核对目标版本。
+3. 复用 "$PREFIX/bin/ecc" 到 ../opt/ecc/bin/ecc 的软链接。缺失时补建。
+   若是调用旧 ECC 的手写脚本或链接，先备份入口本身再切换。归属不明时先问我。
+   若旧全局包或长命令的软链接无法移动，保留它们，继续使用独立目录。
+4. 当前终端执行 hash -r，检查 command -v ecc、ecc --version 和 ecc --help。
+   再用 "$SHELL" -ic 'command -v ecc; ecc --version; ecc --help' 验证新终端。
+   若仍命中旧版，排查别名、函数、PATH 顺序和启动文件，修复后复测。
+   确认两处直接输入 ecc 都经由 "$PREFIX/bin/ecc" 运行独立目录中的目标版本。
+保留我的角色卡、备份和源码，报告升级前后的版本、实际路径和备份位置。
+```
+
+</details>
 
 ## 用 Termux 和 MT 管理器修改角色卡
 
@@ -101,7 +209,7 @@ ecc build -f png -o ../Mira2
 
 ## 从源码安装
 
-需要 Node.js 20+、npm 和 Git。在 Termux 中将源码放在主目录下。
+需要 Node.js 20+、npm 和 Git。以下步骤适合在电脑上开发和调试。
 
 ```sh
 cd ~
@@ -111,3 +219,5 @@ npm ci
 npm run link
 ecc --help
 ```
+
+在 Termux 中已有日常命令时，`npm run link` 可能与旧软链接冲突。完成 `npm ci` 后，改用 `npm run build` 和 `npm pack`，按第 1 步将本地 TGZ 装到 `$PREFIX/opt/ecc`，再验证 `ecc`。
