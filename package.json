@@ -1,7 +1,7 @@
 {
   "name": "elegant-character-card",
   "version": "0.1.9",
-  "description": "Elegant Character Card CLI-only toolkit (SillyTavern compatible)",
+  "description": "SillyTavern 角色卡命令行工具与离线编辑器",
   "license": "GPL-3.0-only",
   "author": "Lianues",
   "type": "module",

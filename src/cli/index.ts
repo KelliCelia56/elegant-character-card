@@ -10,13 +10,13 @@ async function main(): Promise<void> {
 
   program
     .name("elegant-character-card")
-    .description("Elegant Character Card CLI (TypeScript, CLI-only)")
+    .description("SillyTavern 角色卡与世界书命令行工具")
     .version(VERSION);
 
   registerCommands(program);
 
   if (process.argv.length <= 2) {
-    console.log("✨ Elegant Character Card CLI（仅命令行版本）");
+    console.log("✨ Elegant Character Card CLI");
     program.outputHelp();
     return;
   }
