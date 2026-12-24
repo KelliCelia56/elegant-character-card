@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -13,7 +13,7 @@ import { runRepoCommand } from "../../src/cli/commands/repo.js";
 import { runValidateCommand } from "../../src/cli/commands/validate.js";
 
 const tempDirs: string[] = [];
-const basePng = path.resolve(process.cwd(), "character.png");
+const basePng = path.resolve("src", "空卡.png");
 
 function createSampleCardJson(): string {
   return JSON.stringify(
@@ -71,14 +71,10 @@ describe("CLI command runners", () => {
       await runBuildCommand("CLI 测试角色", { format: "json" });
       expect(existsSync("CLI 测试角色_rebuilt.json")).toBe(true);
 
-      const baseImage = "character.png";
-      const pngBuffer = await readFile(basePng);
-      await writeFile(baseImage, pngBuffer);
-
       await runBuildCommand("CLI 测试角色", {
         format: "png",
         output: "rebuilt_cli",
-        baseImage,
+        baseImage: basePng,
         legacy: true,
       });
       expect(existsSync("rebuilt_cli.png")).toBe(true);

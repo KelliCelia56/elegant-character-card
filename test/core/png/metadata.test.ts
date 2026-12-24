@@ -13,7 +13,7 @@ import {
   readPngTextChunks,
 } from "../../../src/core/png/metadata.js";
 
-const BASE_PNG = resolve(process.cwd(), "character.png");
+const BASE_PNG = resolve("src", "空卡.png");
 const createdDirs: string[] = [];
 
 async function createTempPath(filename: string): Promise<string> {
