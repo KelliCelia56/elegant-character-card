@@ -1,6 +1,6 @@
 {
   "name": "elegant-character-card",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "description": "SillyTavern 角色卡命令行工具与离线编辑器",
   "license": "GPL-3.0-only",
   "author": "Lianues",
@@ -12,6 +12,7 @@
   "files": [
     "dist",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "keywords": [
@@ -25,11 +26,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Lianues/elegant-character-card.git"
+    "url": "git+https://github.com/KelliCelia56/elegant-character-card.git"
   },
-  "homepage": "https://github.com/Lianues/elegant-character-card#readme",
+  "homepage": "https://github.com/KelliCelia56/elegant-character-card#readme",
   "bugs": {
-    "url": "https://github.com/Lianues/elegant-character-card/issues"
+    "url": "https://github.com/KelliCelia56/elegant-character-card/issues"
   },
   "engines": {
     "node": ">=20.0.0"
@@ -56,5 +57,6 @@
     "tsx": "^4.19.3",
     "typescript": "^5.7.3",
     "vitest": "^2.1.8"
-  }
+  },
+  "bundleDependencies": true
 }
