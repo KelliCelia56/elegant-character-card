@@ -32,7 +32,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath $tgz
 
 - `prepack` 自动构建并复制资源。直接从项目目录发布时，`prepublishOnly` 还会运行测试。发布已打好的归档时，须在打包前单独跑测试。
 - 核对预演中的包名、版本、公开权限和文件清单。包中应有 CLI、离线编辑器、两张 PNG、中文字段文档和运行依赖。检查未混入个人配置、密钥或测试卡。
-- 用独立前缀试装该归档，检查 `ecc --version` 和 `ecc --help`。在 Termux 按 [README](../README.md#在-termux-安装或升级-ecc) 验证迁移和无 `LD_PRELOAD` 时的启动，再用示例卡跑 `validate`、`lint` 和 `build`。若要回退，将本次安装目录移到空闲位置，把迁移脚本输出的 `previous` 目录移回 `$PREFIX/opt/ecc`，再修复首行并复测。
+- 用临时前缀试装归档，检查 `ecc --version` 和 `ecc --help`。发布后在普通 Termux 用 [README 的全局安装命令](../README.md#安装或升级) 安装，再按 [Termux 验收步骤](termux.md#三处验收) 在普通 Termux、dsh、dsh-ubuntu 分别实测。用示例卡副本跑 `validate`、`lint` 和 `build`。
 
 ## 正式发布
 

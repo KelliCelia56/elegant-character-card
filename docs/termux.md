@@ -1,132 +1,77 @@
-# Termux 安装与迁移
+# Termux 启动排查
 
-[首次安装和日常升级](../README.md#在-termux-安装或升级-ecc) · [AI 提示词](../README.md#让-ai-帮你安装或升级)
+[安装与升级](../README.md#安装或升级) · [AI 提示词](../README.md#让-ai-帮你安装或升级)
 
-在原生 Termux 中检查入口和包名。手写脚本、旧版 GitHub 包和 npm 包都可能输出 `0.2.0`，请同时看安装路径。
+请在手机的普通 Termux 窗口运行。安装和升级都用同一条命令。
 
 ```sh
-type -a ecc
-ls -ld "$PREFIX/bin/ecc"
-readlink -f "$PREFIX/bin/ecc"
-npm ls -g --prefix "$PREFIX/opt/ecc" --depth=0
+npm install -g @kellicelia56/ecc@latest
 ```
 
-| 检查结果 | 操作 |
-| --- | --- |
-| 独立目录为空或只装了 `@kellicelia56/ecc` | 按 README 安装或升级。升级前把已有目录备份到空闲位置 |
-| 独立目录里只有 `elegant-character-card` | 按下面的步骤迁移，避免两个包争用 `ecc` 导致 `EEXIST` |
-| `$PREFIX/bin/ecc` 是旧脚本或指向源码的链接 | 安装并验证独立目录中的新包，再切换入口 |
-| Agent 报 `bad interpreter`、`/usr/bin/env: bad interpreter` 或 `spawn ecc ENOENT` | 核对命令路径，再修复脚本首行 |
+## 三处验收
 
-## 从 GitHub 安装包迁到 npm
-
-确认 `$PREFIX/opt/ecc` 仅供旧 ECC 使用后执行。脚本会在同级临时目录安装并试跑新版本，再把旧安装移到 `previous`。已有 `../opt/ecc/bin/ecc` 链接会继续生效。
+在普通 Termux、dsh（3080）、dsh-ubuntu（3081）各自的会话中复制下面这段命令。两个 Agent 都要调用自己的 Shell 执行。
 
 ```sh
-(
-  set -eu
-  version=$(npm view @kellicelia56/ecc@latest version --registry=https://registry.npmjs.org/)
-  dest="$PREFIX/opt/ecc"
-  test -d "$dest" && test ! -L "$dest" || exit 1
-  test "$(readlink -f "$dest/bin/ecc")" = "$dest/lib/node_modules/elegant-character-card/dist/cli/index.js"
-  stage=$(mktemp -d "$PREFIX/opt/.ecc-migration-XXXXXX")
-  npm install -g --prefix "$stage/next" "@kellicelia56/ecc@$version"
-  termux-fix-shebang "$stage/next/bin/ecc"
-  test "$(env -u LD_PRELOAD "$stage/next/bin/ecc" --version)" = "$version"
-  echo "备份目录为 $stage/previous"
-  mv -T "$dest" "$stage/previous"
-  if ! mv -T "$stage/next" "$dest"; then
-    mv -T "$stage/previous" "$dest"
-    exit 1
-  fi
-)
-```
-
-若短命令入口缺失，运行 `ln -s ../opt/ecc/bin/ecc "$PREFIX/bin/ecc"`。切换后按下方步骤验证。若要回退，把新安装移到空闲目录，将备份的 `previous` 移回 `$PREFIX/opt/ecc`，再修复首行并验证。
-
-## 替换手写启动脚本或旧软链接
-
-先按 [README](../README.md#在-termux-安装或升级-ecc) 将新包装到独立目录。若最后提示入口冲突，先确认 `"$PREFIX/opt/ecc/bin/ecc" --version` 正常。用 `readlink "$PREFIX/bin/ecc"` 查看链接目标，普通脚本用 `head "$PREFIX/bin/ecc"` 核对内容。确认入口调用旧项目的 `elegant-character-card/dist/cli/index.js` 后再运行。路径不同或归属不明时，先检查来源。
-
-```sh
-(
-  set -eu
-  version=$(node -p "require('$PREFIX/opt/ecc/lib/node_modules/@kellicelia56/ecc/package.json').version")
-  bin="$PREFIX/bin/ecc"
-  target="$PREFIX/opt/ecc/bin/ecc"
-  termux-fix-shebang "$target"
-  test "$(env -u LD_PRELOAD "$target" --version)" = "$version" || exit 1
-  if [ -L "$bin" ]; then
-    test "$bin" -ef "$target" && exit 0
-    readlink "$bin" | grep -Fq '/elegant-character-card/dist/cli/index.js' || exit 1
-  else
-    test -f "$bin" || exit 1
-    grep -Fq '/elegant-character-card/dist/cli/index.js' "$bin" || exit 1
-  fi
-  backup=$(mktemp -d "$HOME/.ecc-backup-XXXXXX") || exit 1
-  cp -Pp "$bin" "$backup/ecc"
-  echo "旧入口已备份到 $backup/ecc"
-  ln -s ../opt/ecc/bin/ecc "$backup/next"
-  mv -T "$backup/next" "$bin"
-  if ! test "$bin" -ef "$target" || ! env -u LD_PRELOAD "$bin" --version; then
-    cp -Pp "$backup/ecc" "$backup/restore"
-    mv -T "$backup/restore" "$bin"
-    exit 1
-  fi
-)
-```
-
-如果旧的 `$PREFIX/bin/elegant-character-card` 或 `$PREFIX/lib/node_modules/elegant-character-card` 报 `Permission denied`，可保留它们。短命令 `ecc` 使用独立目录。若要恢复旧入口，用 `cp -Pp` 将备份复制到空闲路径，再用 `mv -T` 替换 `$PREFIX/bin/ecc`。
-
-## 验证终端和手机 Agent
-
-npm 更新会重写启动脚本。部分 Agent 环境会跳过 [Termux 的路径转接](https://github.com/termux/termux-packages/wiki/Termux-execution-environment)，导致 `/usr/bin/env` 启动失败。确认入口属于独立安装后，按以下方式修复和验证。
-
-```sh
-termux-fix-shebang "$PREFIX/opt/ecc/bin/ecc" &&
-hash -r &&
 command -v ecc &&
 readlink -f "$(command -v ecc)" &&
 ecc --version &&
-ecc --help &&
-env -u LD_PRELOAD ecc --version &&
-"$SHELL" -ic 'command -v ecc && ecc --version'
+ecc --help
+echo "退出码 $?"
 ```
 
-预期命中 `$PREFIX/bin/ecc`，最终路径为 `$PREFIX/opt/ecc/lib/node_modules/@kellicelia56/ecc/dist/cli/index.js`。若仍命中旧版，用 `type -a ecc` 检查别名、函数和 PATH 顺序，检查 `~/.bashrc` 或 `~/.zshrc` 中的旧设置。
+这台手机上的日常入口是 `$PREFIX/bin/ecc`。三个环境都应能显示帮助，退出码为 `0`，版本与 `npm view @kellicelia56/ecc@latest version` 一致。真实路径应指向 Termux 的全局安装目录，末尾为 `/lib/node_modules/@kellicelia56/ecc/dist/cli/index.js`。
 
-在 dsh 和 dsh-ubuntu 各开一个会话，直接运行 `command -v ecc` 和 `ecc --version`。进入含 `_metadata.yaml` 的角色目录后运行 `ecc validate .` 和 `ecc lint .`。若 Agent 从 `/` 启动，先用 `pwd` 确认目录。共享存储可用路径取决于挂载方式，可以检查 `/sdcard`、`~/sdcard` 和 `~/storage/shared`。
+## ADB 安装后提示 No command ecc found
 
-## 离线安装 v0.2.0
+这台手机通过 ADB 安装时，`su` 切换了进程的 UID，进程仍在 KernelSU 的 `ksu` 安全域中。日志显示软链接的 SELinux 标签只有 `u:object_r:app_data_file:s0`，缺少 Termux 的应用分类。普通 Termux 的 Bash 读取 `ecc` 软链接时被拒绝，查找命令便失败了。安装进程本身却能正常执行，单独在 ADB 里看版本容易漏掉这个问题。
 
-从 [GitHub Release](https://github.com/KelliCelia56/elegant-character-card/releases/download/v0.2.0/elegant-character-card-0.2.0.tgz) 下载含运行依赖的旧包，放在 Termux 主目录。此包使用 `elegant-character-card`，请使用空的独立目录，避免与 npm 版混装。
+**先在普通 Termux 核对入口。** 这里的 `$PREFIX` 应与 `npm prefix -g` 一致。若 `ecc` 命中别名或其他程序，先用 `type -a ecc` 找到来源。
 
 ```sh
-(
-  set -eu
-  cd "$HOME"
-  file=elegant-character-card-0.2.0.tgz
-  echo "279c6bab7ae0393049401a1c17309b2ba9612f0494b352e61715d7f4e93a904e  $file" | sha256sum -c -
-  npm install -g --prefix "$PREFIX/opt/ecc" --offline --no-audit --no-fund "./$file"
-  termux-fix-shebang "$PREFIX/opt/ecc/bin/ecc"
-  env -u LD_PRELOAD "$PREFIX/opt/ecc/bin/ecc" --version
-)
+id -Z
+npm prefix -g
+type -a ecc
+ls -ldZ "$PREFIX/bin/ecc" "$PREFIX/bin/node" "$PREFIX/lib/node_modules/@kellicelia56/ecc"
+readlink -f "$PREFIX/bin/ecc"
 ```
 
-确认输出 `0.2.0`。若 `$PREFIX/bin/ecc` 尚未创建，运行 `ln -s ../opt/ecc/bin/ecc "$PREFIX/bin/ecc"`。已有正确链接时直接执行 `ecc --version`。离线包的真实路径含 `node_modules/elegant-character-card/`。
+若软链接存在却无法读取，检查 `ls -lZ` 是否显示 `Permission denied`，比较同一应用的分类后缀。可在有 root 权限的 ADB shell 里用 `dmesg | grep 'avc:.*denied' | grep 'name="ecc"'` 查拒绝记录。本次拒绝记录含 `comm="bash"`、`tclass=lnk_file` 和 `denied { read }`。
 
-<details>
-<summary>复制给 AI 的离线安装提示词</summary>
+### 恢复 Termux 的默认标签
 
-```text
-请在 Termux 用本地包离线安装 ECC 0.2.0，先确认已具备 Node.js 20+、npm 和 termux-fix-shebang。
-安装包为 $HOME/elegant-character-card-0.2.0.tgz，预期 SHA-256 为
-279c6bab7ae0393049401a1c17309b2ba9612f0494b352e61715d7f4e93a904e
-请先核对摘要和旧入口。若已安装 @kellicelia56/ecc 或遇到同名命令冲突，保留原安装并告知我。
-在空的 $PREFIX/opt/ecc 中用 npm install -g --prefix "$PREFIX/opt/ecc" --offline --no-audit --no-fund 安装该文件。
-运行 termux-fix-shebang "$PREFIX/opt/ecc/bin/ecc"，将缺失的 "$PREFIX/bin/ecc" 链接到 ../opt/ecc/bin/ecc。
-在当前和新交互式 shell 实测 ecc --version、ecc --help 和 env -u LD_PRELOAD ecc --version。
-报告安装路径、实际包名和验证结果，保留所有备份、角色卡和源码。
+仅当日志和文件标签都表明 Termux 缺少应用分类时使用这一步。核对应用 UID、包名和安装位置，在有 root 权限的 ADB shell 中预览变更。以下路径适用于标准版 Termux。
+
+```sh
+t=/data/data/com.termux/files/usr
+pkg="$t/lib/node_modules/@kellicelia56/ecc"
+ls -ldZ "$t/bin/ecc" "$t/bin/elegant-character-card" "$pkg"
+readlink -f "$t/bin/ecc" "$t/bin/elegant-character-card"
+restorecon -n -D -R -F -v "$pkg"
+restorecon -n -D -F -v "$t/bin/ecc" "$t/bin/elegant-character-card"
 ```
 
-</details>
+确认预览的目标分类与 Termux 相符后执行。若某个入口缺失或指向其他工具，请从预览和修复命令中去掉该路径。
+
+```sh
+restorecon -D -R -F "$pkg"
+restorecon -D -F "$t/bin/ecc" "$t/bin/elegant-character-card"
+```
+
+回到普通 Termux，运行 `hash -r`，重新做三处验收。若文件确实缺失，在普通 Termux 中重新执行安装命令。若用 ADB 自动化，先核对实际进程的 UID、`id -Z` 和 `ls -lZ`，安装时优先使用普通 Termux 会话。保留 SELinux 的强制执行模式。
+
+## 终端可用，Agent 报 bad interpreter 或 ENOENT
+
+脚本首行通常是 `#!/usr/bin/env node`。部分 Android Agent 进程缺少 Termux 的路径转接库，找不到 `/usr/bin/env`。在报错会话用 `command -v ecc` 和 `command -v node` 核对 PATH。若命中了上面的 Termux 全局包，在普通 Termux 运行以下命令。缺少 `termux-fix-shebang` 时运行 `pkg install termux-tools`。
+
+```sh
+termux-fix-shebang "$PREFIX/bin/ecc" &&
+hash -r &&
+ecc --version
+```
+
+修复后首行会指向 Termux 自己的 `env`。npm 覆盖升级可能会重写首行，遇到同样错误时再执行一次修复并复测三个会话。可用 `env -u LD_PRELOAD ecc --version` 辅助检查，最终以 Agent 实际执行结果为准。
+
+## npm 报 EEXIST
+
+用 `npm ls -g --depth=0` 和 `ls -l "$PREFIX/bin/ecc" "$PREFIX/bin/elegant-character-card"` 确认同名入口属于哪个包。先备份冲突的脚本或链接，再处理确认属于 ECC 的入口。保留原项目源码和角色卡，归属不明时请先核实，避免用 `--force` 覆盖其他命令。

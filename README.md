@@ -6,89 +6,50 @@
 
 ## 安装或升级
 
-CLI 需要 Node.js 20+ 和 npm。安装包为 [@kellicelia56/ecc](https://www.npmjs.com/package/@kellicelia56/ecc)，日常命令是 `ecc`。
-
-### 电脑
-
-若全局安装过旧包 `elegant-character-card`，先用 `npm ls -g --depth=0` 核对来源。确认已备份后，运行 `npm uninstall -g elegant-character-card` 再装新包。
+电脑和原生 Termux 都需要 Node.js 20+ 和 npm。Termux 缺少工具时，先运行 `pkg install nodejs-lts npm`。
 
 ```sh
 npm install -g @kellicelia56/ecc@latest
 ecc --version
 ```
 
-### 在 Termux 安装或升级 ecc
-
-缺少工具时运行 `pkg install nodejs-lts npm termux-tools`。用过旧版 `.tgz`、手写启动脚本或遇到 `EEXIST` 时，先看[旧版迁移指南](https://github.com/KelliCelia56/elegant-character-card/blob/main/docs/termux.md)。
-
-每次安装或升级后都要运行 `termux-fix-shebang`，这样手机 Agent 也能直接调用 `ecc`。可整段复制运行。
-
-```sh
-(
-  dest="$PREFIX/opt/ecc"
-  bin="$PREFIX/bin/ecc"
-  npm install -g --prefix "$dest" @kellicelia56/ecc@latest &&
-  termux-fix-shebang "$dest/bin/ecc" || exit 1
-  if [ ! -e "$bin" ] && [ ! -L "$bin" ]; then
-    ln -s ../opt/ecc/bin/ecc "$bin" || exit 1
-  fi
-  if ! test "$bin" -ef "$dest/bin/ecc"; then
-    echo "入口冲突，请查看迁移指南"
-    exit 1
-  fi
-) &&
-hash -r &&
-command -v ecc &&
-ecc --version &&
-env -u LD_PRELOAD ecc --version
-```
-
-日常入口应为 `$PREFIX/bin/ecc`，两次版本号应一致。[入口冲突、Agent 启动失败与离线安装](https://github.com/KelliCelia56/elegant-character-card/blob/main/docs/termux.md)
+在 Termux 里用普通用户安装，升级时重复第一行。[npm 包](https://www.npmjs.com/package/@kellicelia56/ecc) · [Termux 找不到 ecc 或 Agent 启动失败](https://github.com/KelliCelia56/elegant-character-card/blob/main/docs/termux.md)
 
 ## 让 AI 帮你安装或升级
 
-将对应提示词复制给能操作手机终端的 AI。[离线安装提示词](https://github.com/KelliCelia56/elegant-character-card/blob/main/docs/termux.md#离线安装-v020)
+把对应的提示词发给能操作手机终端和两个 Agent 的 AI。
 
 <details>
-<summary>首次安装 · Termux</summary>
+<summary>首次安装</summary>
 
 ```text
-请在手机原生 Termux 中安装 @kellicelia56/ecc，让我和 Agent 都能直接输入 ecc。
-1. 检查 Node.js 20+、npm 和 termux-fix-shebang，只补装缺少的工具。
-   用 type -a ecc 和 ls -ld "$PREFIX/bin/ecc" "$PREFIX/opt/ecc" 检查旧安装。
-   发现旧 ECC 时改走文末指南的迁移流程。归属不明的同名命令先问我。
-2. 用 npm view @kellicelia56/ecc@latest version --registry=https://registry.npmjs.org/ 查版本，再执行
-   npm install -g --prefix "$PREFIX/opt/ecc" @kellicelia56/ecc@latest
-   termux-fix-shebang "$PREFIX/opt/ecc/bin/ecc"
-   入口缺失时执行 ln -s ../opt/ecc/bin/ecc "$PREFIX/bin/ecc"，已有正确链接就复用。
-3. 执行 hash -r，在当前和新开的交互式 shell 中检查 command -v ecc、ecc --version、ecc --help。
-   验证 env -u LD_PRELOAD ecc --version。若能操作 dsh 和 dsh-ubuntu，也在各自会话中直接运行 ecc --version。
-   核对实际包名、版本和路径，报告各项结果及备份位置。保留角色卡、源码和原有备份。
+请在手机原生 Termux 中安装 @kellicelia56/ecc@latest。检查 Node.js 20+ 和 npm，缺什么补什么。
+在普通 Termux 会话执行 npm install -g @kellicelia56/ecc@latest，使用 npm 默认全局目录。
+若通过 ADB 操作，先核对 UID 和 id -Z 与普通 Termux 一致。入口冲突时先核实归属并备份。
+用 npm ls -g @kellicelia56/ecc --depth=0 核对包名，保留角色卡和源码。
+若手机 Agent 报 /usr/bin/env 启动失败，在 Termux 核对链接后执行 termux-fix-shebang "$PREFIX/bin/ecc"。
+请分别在普通 Termux、dsh（3080）、dsh-ubuntu（3081）中实际执行
+command -v ecc && readlink -f "$(command -v ecc)" && ecc --version && ecc --help
+三处都要直接调用 ecc，核对版本、帮助输出和退出码。失败时按下方指南修复并复测。
+逐项报告三个环境的实际路径、版本和结果。无法进入的会话标为未验证。
 https://github.com/KelliCelia56/elegant-character-card/blob/main/docs/termux.md
 ```
 
 </details>
 
 <details>
-<summary>升级 npm 版或从旧 .tgz、手写脚本迁移 · Termux</summary>
+<summary>升级并验证手机 Agent</summary>
 
 ```text
-请在手机原生 Termux 中把 ecc 升级到 @kellicelia56/ecc@latest，保留角色卡、源码和回退副本。
-1. 记录 type -a ecc、readlink -f "$PREFIX/bin/ecc" 和 ecc --version。
-   用 npm ls -g --prefix "$PREFIX/opt/ecc" --depth=0 核对包名，检查 Node.js 20+ 和 npm。
-   用 npm view @kellicelia56/ecc@latest version --registry=https://registry.npmjs.org/ 查目标版本。
-   旧 .tgz 和 npm 包可能同为 0.2.0，请按包名判断是否需要迁移。
-2. 已装 @kellicelia56/ecc 时先备份独立目录，再运行
-   npm install -g --prefix "$PREFIX/opt/ecc" @kellicelia56/ecc@latest
-   若是旧包 elegant-character-card，在同级临时目录试装，修复首行并验证后再切换，保留旧目录。
-   复用 "$PREFIX/bin/ecc" 到 ../opt/ecc/bin/ecc 的链接，缺失时补建。
-   手写脚本或旧链接先核实归属并备份，保留无法移动的 elegant-character-card 旧链接。
-   归属不明时先问我，避免用 --force 覆盖。按文末指南处理冲突，切换失败就回退。
-3. 每次安装后运行 termux-fix-shebang "$PREFIX/opt/ecc/bin/ecc"。执行 hash -r，
-   在当前终端和新交互式 shell 直接运行 ecc --version、ecc --help，再验证 env -u LD_PRELOAD ecc --version。
-   用 readlink -f "$(command -v ecc)" 核对最终路径含 /node_modules/@kellicelia56/ecc/。
-   若可访问 dsh 和 dsh-ubuntu，请在各自会话运行 ecc --version 和 ecc --help。
-   报告新旧包名、版本、路径、备份位置和实测结果。
+请在手机普通 Termux 中升级 @kellicelia56/ecc。记录当前包名、版本和命令路径，
+用 npm view @kellicelia56/ecc@latest version --registry=https://registry.npmjs.org/ 核对目标版本。
+通过 ADB 操作时核对 UID、id -Z 与普通 Termux 一致，保留回退副本、源码和角色卡。
+运行 npm install -g @kellicelia56/ecc@latest 和 hash -r，检查 npm ls -g @kellicelia56/ecc --depth=0。
+请在普通 Termux、dsh（3080）、dsh-ubuntu（3081）各自的实际会话中运行
+command -v ecc && readlink -f "$(command -v ecc)" && ecc --version && ecc --help
+若 Agent 报 /usr/bin/env 错误，在 Termux 核对入口后运行 termux-fix-shebang "$PREFIX/bin/ecc"。
+遇权限或路径问题，按下方指南排查。修复后复测三处，确认日常短命令已生效。
+报告升级前后版本、备份位置，以及每处的实际路径、版本和退出码。无法进入的会话标为未验证。
 https://github.com/KelliCelia56/elegant-character-card/blob/main/docs/termux.md
 ```
 
