@@ -1,5 +1,14 @@
 # 更新日志
 
+## 0.2.1（2026-12-25）
+
+- 同步 npm 和 GitHub 的 README。安装和升级都可运行 `npm install -g @kellicelia56/ecc@latest`，离线安装包也使用同一包名。
+- 合并 AI 安装与升级提示词，要求在普通 Termux、dsh（3080）和 dsh-ubuntu（3081）各自的会话中实测命令路径、版本、帮助输出和退出码。
+- 补充 [Termux 排障指南](https://github.com/KelliCelia56/elegant-character-card/blob/v0.2.1/docs/termux.md)，说明如何排查 ADB 安装后的 SELinux 标签问题，以及如何在 3080 启动脚本中一次性配置 `termux-exec`，免去升级后手动修改 shebang 的步骤。
+- 精简手机拆卡示例，保留 Termux 拆卡和 MT 管理器编辑开场白两张截图。离线编辑器的版本标识同步至 `0.2.1`。
+
+[下载 v0.2.1](https://github.com/KelliCelia56/elegant-character-card/releases/tag/v0.2.1) · [查看安装说明](https://github.com/KelliCelia56/elegant-character-card/blob/v0.2.1/README.md)
+
 ## 0.2.0（2026-12-25）
 
 本仓库首次发布，汇总自上游 `0.1.9` 以来的改动。

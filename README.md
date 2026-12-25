@@ -2,7 +2,7 @@
 
 用 `ecc` 把 SillyTavern 角色卡拆成文件，改完开场白、世界书或脚本，再打包成 PNG 或 JSON 导回酒馆。
 
-[下载离线编辑器](https://github.com/KelliCelia56/elegant-character-card/releases/download/v0.2.0/ecc-studio.html) · [让 AI 安装或升级](#让-ai-帮你安装或升级) · [手机拆卡示例](#用-termux-和-mt-管理器修改角色卡) · [更新日志](https://github.com/KelliCelia56/elegant-character-card/blob/main/CHANGELOG.md)
+[下载离线编辑器](https://github.com/KelliCelia56/elegant-character-card/releases/download/v0.2.1/ecc-studio.html) · [让 AI 安装或升级](#让-ai-帮你安装或升级) · [手机拆卡示例](#用-termux-和-mt-管理器修改角色卡) · [更新日志](https://github.com/KelliCelia56/elegant-character-card/blob/main/CHANGELOG.md)
 
 ## 安装或升级
 
@@ -62,7 +62,7 @@ ecc build -f png -o ../Mira2
 
 ## 离线编辑器
 
-在浏览器打开 [ECC 文件工坊](https://github.com/KelliCelia56/elegant-character-card/releases/download/v0.2.0/ecc-studio.html) 的 HTML 文件即可离线编辑。
+在浏览器打开 [ECC 文件工坊](https://github.com/KelliCelia56/elegant-character-card/releases/download/v0.2.1/ecc-studio.html) 的 HTML 文件即可离线编辑。
 
 1. 点 **导入文件** 选择角色卡 PNG 或 JSON，或点 **新建空卡**。
 2. 在 **角色卡** 中修改设定和开场白。**世界书**、**正则脚本** 和 **酒馆助手** 各有独立编辑页。
