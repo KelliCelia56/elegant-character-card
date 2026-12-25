@@ -1,8 +1,8 @@
-# Termux 启动排查
+# Termux 安装、升级与启动排查
 
 [安装与升级](../README.md#安装或升级) · [AI 提示词](../README.md#让-ai-帮你安装或升级)
 
-请在手机的普通 Termux 窗口运行。安装和升级都用同一条命令。
+在手机的普通 Termux 窗口安装或升级一次，两个 Agent 共用这份全局安装。
 
 ```sh
 npm install -g @kellicelia56/ecc@latest
@@ -21,6 +21,41 @@ echo "退出码 $?"
 ```
 
 这台手机上的日常入口是 `$PREFIX/bin/ecc`。三个环境都应能显示帮助，退出码为 `0`，版本与 `npm view @kellicelia56/ecc@latest version` 一致。真实路径应指向 Termux 的全局安装目录，末尾为 `/lib/node_modules/@kellicelia56/ecc/dist/cli/index.js`。
+
+## dsh（3080）报 `/usr/bin/env: bad interpreter`
+
+这台手机的 3080 由 KernelSU 在 Termux 应用外启动。它能找到 `ecc`，但启动时缺少 `termux-exec`，无法解析 npm 入口首行 `#!/usr/bin/env node` 中的 `/usr/bin/env`。把路径转接配置放进 3080 的启动脚本后，每次启动服务都会加载它，npm 覆盖安装也能直接用 `ecc`。
+
+在 **3080 的 Shell** 中检查入口、Node.js 和预加载库。
+
+```sh
+command -v ecc
+command -v node
+head -n 1 "$(command -v ecc)"
+echo "${LD_PRELOAD-}"
+```
+
+如果入口和 Node.js 都在 Termux 的 `$PREFIX/bin`，首行是 `#!/usr/bin/env node`，且 `LD_PRELOAD` 中缺少 `libtermux-exec`，只需给 3080 配置一次。3081 在 Ubuntu 中使用系统的 `/usr/bin/env`，可直接运行同一个入口。
+
+在普通 Termux 中用 `ls -l "$PREFIX/lib/libtermux-exec-ld-preload.so"` 检查库文件。缺少时运行 `pkg install termux-exec`。
+
+打开原生 dsh 的用户启动脚本。这台手机使用 `~/.dsh/detach.sh`。在加载 `~/.dsh/env.sh` 之后、`NODE="$PREFIX/bin/node"` 之前插入以下代码。
+
+```sh
+if [ -r "$PREFIX/lib/libtermux-exec-ld-preload.so" ]; then
+  export TERMUX_EXEC__SYSTEM_LINKER_EXEC__MODE=disable
+  case ":${LD_PRELOAD-}:" in
+    *":$PREFIX/lib/libtermux-exec-ld-preload.so:"*|*":$PREFIX/lib/libtermux-exec.so:"*) ;;
+    *) export LD_PRELOAD="$PREFIX/lib/libtermux-exec-ld-preload.so${LD_PRELOAD:+:$LD_PRELOAD}" ;;
+  esac
+fi
+```
+
+这段配置保留已有的预加载库，避免重复加载。直接执行模式让 Node.js 的 `process.execPath` 指向 `node`，方便子进程再次调用它。
+
+在普通 Termux 运行 `bash -n ~/.dsh/detach.sh` 检查语法。等待 3080 当前任务结束，通过原来的启动器重启 3080 用户服务，重新连接后做[三处验收](#三处验收)。
+
+验证升级时，在普通 Termux 再执行一次文首的 npm 命令，然后直接做三处验收。这台手机覆盖安装 `0.2.0` 后，三处均保留 `#!/usr/bin/env node`，直接执行 `ecc --version` 和 `ecc --help` 都成功，退出码为 `0`。
 
 ## ADB 安装后提示 No command ecc found
 
@@ -59,18 +94,6 @@ restorecon -D -F "$t/bin/ecc" "$t/bin/elegant-character-card"
 ```
 
 回到普通 Termux，运行 `hash -r`，重新做三处验收。若文件确实缺失，在普通 Termux 中重新执行安装命令。若用 ADB 自动化，先核对实际进程的 UID、`id -Z` 和 `ls -lZ`，安装时优先使用普通 Termux 会话。保留 SELinux 的强制执行模式。
-
-## 终端可用，Agent 报 bad interpreter 或 ENOENT
-
-脚本首行通常是 `#!/usr/bin/env node`。部分 Android Agent 进程缺少 Termux 的路径转接库，找不到 `/usr/bin/env`。在报错会话用 `command -v ecc` 和 `command -v node` 核对 PATH。若命中了上面的 Termux 全局包，在普通 Termux 运行以下命令。缺少 `termux-fix-shebang` 时运行 `pkg install termux-tools`。
-
-```sh
-termux-fix-shebang "$PREFIX/bin/ecc" &&
-hash -r &&
-ecc --version
-```
-
-修复后首行会指向 Termux 自己的 `env`。npm 覆盖升级可能会重写首行，遇到同样错误时再执行一次修复并复测三个会话。可用 `env -u LD_PRELOAD ecc --version` 辅助检查，最终以 Agent 实际执行结果为准。
 
 ## npm 报 EEXIST
 

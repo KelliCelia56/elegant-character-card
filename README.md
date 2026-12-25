@@ -6,50 +6,30 @@
 
 ## 安装或升级
 
-电脑和原生 Termux 都需要 Node.js 20+ 和 npm。Termux 缺少工具时，先运行 `pkg install nodejs-lts npm`。
+需要 Node.js 20+ 和 npm。手机上请在普通 Termux 窗口运行，缺少工具时先执行 `pkg install nodejs-lts npm`。
 
 ```sh
 npm install -g @kellicelia56/ecc@latest
 ecc --version
 ```
 
-在 Termux 里用普通用户安装，升级时重复第一行。[npm 包](https://www.npmjs.com/package/@kellicelia56/ecc) · [Termux 找不到 ecc 或 Agent 启动失败](https://github.com/KelliCelia56/elegant-character-card/blob/main/docs/termux.md)
+升级时重复第一行。[npm 包](https://www.npmjs.com/package/@kellicelia56/ecc) · [Termux 三处实测与 3080 一次性修复](https://github.com/KelliCelia56/elegant-character-card/blob/main/docs/termux.md)
 
 ## 让 AI 帮你安装或升级
 
-把对应的提示词发给能操作手机终端和两个 Agent 的 AI。
-
 <details>
-<summary>首次安装</summary>
+<summary>复制给能操作普通 Termux 和两个 Agent 的 AI</summary>
 
 ```text
-请在手机原生 Termux 中安装 @kellicelia56/ecc@latest。检查 Node.js 20+ 和 npm，缺什么补什么。
-在普通 Termux 会话执行 npm install -g @kellicelia56/ecc@latest，使用 npm 默认全局目录。
-若通过 ADB 操作，先核对 UID 和 id -Z 与普通 Termux 一致。入口冲突时先核实归属并备份。
-用 npm ls -g @kellicelia56/ecc --depth=0 核对包名，保留角色卡和源码。
-若手机 Agent 报 /usr/bin/env 启动失败，在 Termux 核对链接后执行 termux-fix-shebang "$PREFIX/bin/ecc"。
-请分别在普通 Termux、dsh（3080）、dsh-ubuntu（3081）中实际执行
+请在手机普通 Termux 中安装或升级 ECC。确保有 Node.js 20+ 和 npm，升级前记录当前版本。
+npm install -g @kellicelia56/ecc@latest
+
+请在普通 Termux、dsh（3080）、dsh-ubuntu（3081）三个实际会话中分别执行，两个 Agent 各用自己的 Shell。
 command -v ecc && readlink -f "$(command -v ecc)" && ecc --version && ecc --help
-三处都要直接调用 ecc，核对版本、帮助输出和退出码。失败时按下方指南修复并复测。
-逐项报告三个环境的实际路径、版本和结果。无法进入的会话标为未验证。
-https://github.com/KelliCelia56/elegant-character-card/blob/main/docs/termux.md
-```
+echo "退出码 $?"
 
-</details>
-
-<details>
-<summary>升级并验证手机 Agent</summary>
-
-```text
-请在手机普通 Termux 中升级 @kellicelia56/ecc。记录当前包名、版本和命令路径，
-用 npm view @kellicelia56/ecc@latest version --registry=https://registry.npmjs.org/ 核对目标版本。
-通过 ADB 操作时核对 UID、id -Z 与普通 Termux 一致，保留回退副本、源码和角色卡。
-运行 npm install -g @kellicelia56/ecc@latest 和 hash -r，检查 npm ls -g @kellicelia56/ecc --depth=0。
-请在普通 Termux、dsh（3080）、dsh-ubuntu（3081）各自的实际会话中运行
-command -v ecc && readlink -f "$(command -v ecc)" && ecc --version && ecc --help
-若 Agent 报 /usr/bin/env 错误，在 Termux 核对入口后运行 termux-fix-shebang "$PREFIX/bin/ecc"。
-遇权限或路径问题，按下方指南排查。修复后复测三处，确认日常短命令已生效。
-报告升级前后版本、备份位置，以及每处的实际路径、版本和退出码。无法进入的会话标为未验证。
+用 npm view @kellicelia56/ecc@latest version 核对目标版本，逐处报告路径、版本、帮助是否正常和退出码。
+无法进入的会话标为未验证。遇到问题按指南排查，修复后复测三处。
 https://github.com/KelliCelia56/elegant-character-card/blob/main/docs/termux.md
 ```
 
