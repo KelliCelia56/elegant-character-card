@@ -1,5 +1,5 @@
 {
-  "name": "elegant-character-card",
+  "name": "@kellicelia56/ecc",
   "version": "0.2.0",
   "description": "SillyTavern 角色卡命令行工具与离线编辑器",
   "license": "GPL-3.0-only",
@@ -35,14 +35,19 @@
   "engines": {
     "node": ">=20.0.0"
   },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/copy-assets.cjs",
     "dev": "tsx src/cli/index.ts",
     "start": "node dist/cli/index.js",
     "test": "vitest run",
-    "prepublishOnly": "npm run build",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm test",
     "link": "npm run build && npm link",
-    "unlink": "npm unlink -g elegant-character-card"
+    "unlink": "npm unlink -g @kellicelia56/ecc"
   },
   "dependencies": {
     "commander": "^12.1.0",
