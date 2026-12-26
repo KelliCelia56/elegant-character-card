@@ -9,6 +9,11 @@ export interface PngTextChunk {
   text: string;
 }
 
+export interface CardMetadataStats {
+  chunks: { keyword: string; size: number; encodedSize: number; decodedSize: number }[];
+  consistent: boolean | null;
+}
+
 const CARD_METADATA_PRIMARY_KEY = "ccv3";
 const CARD_METADATA_LEGACY_KEY = "chara";
 
@@ -16,8 +21,15 @@ function encodeMetadataToBase64(metadata: string): string {
   return Buffer.from(metadata, "utf-8").toString("base64");
 }
 
-function decodeMetadataFromBase64(encoded: string): string {
-  return Buffer.from(encoded, "base64").toString("utf-8");
+/** 大卡可能有两个数 MB 的 tEXt 块。直接切分 Latin-1 字节，避免逐字符拼接整段 Base64。 */
+function decodeText(data: Uint8Array): PngTextChunk {
+  const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  const separator = bytes.indexOf(0);
+  if (separator < 0 || bytes.includes(0, separator + 1)) return textChunk.decode(data);
+  return {
+    keyword: bytes.toString("latin1", 0, separator),
+    text: bytes.toString("latin1", separator + 1),
+  };
 }
 
 function withoutCardMetadataChunks(chunks: PngChunk[]): PngChunk[] {
@@ -27,7 +39,7 @@ function withoutCardMetadataChunks(chunks: PngChunk[]): PngChunk[] {
     }
 
     try {
-      const { keyword } = textChunk.decode(chunk.data);
+      const { keyword } = decodeText(chunk.data);
       return keyword !== CARD_METADATA_PRIMARY_KEY && keyword !== CARD_METADATA_LEGACY_KEY;
     } catch {
       return true;
@@ -56,7 +68,7 @@ export async function readPngTextChunks(imagePath: string): Promise<PngTextChunk
 
   return chunks
     .filter((chunk) => chunk.name === "tEXt")
-    .map((chunk) => textChunk.decode(chunk.data));
+    .map((chunk) => decodeText(chunk.data));
 }
 
 /**
@@ -89,28 +101,40 @@ export async function embedCardMetadata(
 }
 
 /**
- * 从 PNG 中提取角色卡 JSON 文本（优先 ccv3，其次 chara）。
+ * 一次读出角色卡与块统计。比较解码后的原始字节，不对 JSON 做格式化或归一化。
  */
-export async function extractCardMetadata(imagePath: string): Promise<string | null> {
+export async function readCardMetadata(imagePath: string): Promise<{
+  metadata: string | null;
+  stats: CardMetadataStats;
+}> {
   const textChunks = await readPngTextChunks(imagePath);
-
-  const primaryChunk = textChunks.find(
-    (chunk) => chunk.keyword === CARD_METADATA_PRIMARY_KEY,
-  );
-
-  if (primaryChunk) {
-    return decodeMetadataFromBase64(primaryChunk.text);
+  const chunks: CardMetadataStats["chunks"] = [];
+  let primary: Buffer | undefined;
+  let legacy: Buffer | undefined;
+  for (const { keyword, text } of textChunks) {
+    if (keyword !== CARD_METADATA_PRIMARY_KEY && keyword !== CARD_METADATA_LEGACY_KEY) continue;
+    const decoded = Buffer.from(text, "base64");
+    chunks.push({
+      keyword,
+      size: keyword.length + 1 + text.length,
+      encodedSize: text.length,
+      decodedSize: decoded.length,
+    });
+    if (keyword === CARD_METADATA_PRIMARY_KEY) primary ??= decoded;
+    else legacy ??= decoded;
   }
-
-  const legacyChunk = textChunks.find(
-    (chunk) => chunk.keyword === CARD_METADATA_LEGACY_KEY,
-  );
-
-  if (legacyChunk) {
-    return decodeMetadataFromBase64(legacyChunk.text);
+  const consistent = primary && legacy ? primary.equals(legacy) : null;
+  if (consistent === false) {
+    console.warn("⚠️ PNG 中 chara 与 ccv3 内容不一致，已优先读取 ccv3。");
   }
+  return {
+    metadata: (primary ?? legacy)?.toString("utf-8") ?? null,
+    stats: { chunks, consistent },
+  };
+}
 
-  return null;
+export async function extractCardMetadata(imagePath: string): Promise<string | null> {
+  return (await readCardMetadata(imagePath)).metadata;
 }
 
 /**

@@ -2,7 +2,7 @@
 
 用 `ecc` 把 SillyTavern 角色卡拆成文件，改完开场白、世界书或脚本，再打包成 PNG 或 JSON 导回酒馆。
 
-[下载离线编辑器](https://github.com/KelliCelia56/elegant-character-card/releases/download/v0.2.1/ecc-studio.html) · [让 AI 安装或升级](#让-ai-帮你安装或升级) · [手机拆卡示例](#用-termux-和-mt-管理器修改角色卡) · [更新日志](https://github.com/KelliCelia56/elegant-character-card/blob/main/CHANGELOG.md)
+[下载离线编辑器](https://github.com/KelliCelia56/elegant-character-card/raw/refs/tags/v0.3.0/src/ecc-studio.html) · [让 AI 安装或升级](#让-ai-帮你安装或升级) · [手机拆卡示例](#用-termux-和-mt-管理器修改角色卡) · [更新日志](https://github.com/KelliCelia56/elegant-character-card/blob/main/CHANGELOG.md)
 
 ## 安装或升级
 
@@ -60,9 +60,26 @@ ecc build -f png -o ../Mira2
 
 用 `ecc info ../Mira2.png --entries` 查看导出后的世界书条目。
 
+## 查看和替换内嵌图片
+
+`ecc info Mira.png` 和 `ecc validate Mira.png` 会分别列出标准 `data.assets` 条目数、内嵌图片的引用数和去重数、各 MIME 类型的引用数，以及图片解码后的总大小和去重大小。PNG 还会显示 `ccv3`、`chara` 的块大小和内容是否一致。两块内容不同时 ECC 会警告，并优先读取 `ccv3`。
+
+默认建仓保留原文。要单独编辑图片，请在空目录中拆卡。
+
+```sh
+ecc repo Mira.png --split-inline-images
+ecc validate Mira
+ecc build Mira -o Mira2
+ecc build Mira -f png -o Mira2
+```
+
+在 `Mira/embedded_assets/manifest.yaml` 按原字段路径找到图片，用同格式新图覆盖 `images/` 下对应文件，保留文件名。相同图片只存一份，替换后所有引用一起更新。脚本可以正常编辑，保留每个占位标记即可。`validate` 和 `build` 会自动读回最新图片，生成的 JSON 或 PNG 可单独使用。旧仓库无需迁移。
+
+支持静态 PNG、JPEG、WebP、GIF 的 Base64 Data URI。ECC 不执行脚本，也不下载远程资源。遇到无法安全拆分的拼接或转义内容，会提示位置并保留原文。详见[内嵌图片与清单](https://github.com/KelliCelia56/elegant-character-card/blob/v0.3.0/src/docs/01_仓库结构总览.md#4-内嵌图片与清单)。
+
 ## 离线编辑器
 
-在浏览器打开 [ECC 文件工坊](https://github.com/KelliCelia56/elegant-character-card/releases/download/v0.2.1/ecc-studio.html) 的 HTML 文件即可离线编辑。
+在浏览器打开 [ECC 文件工坊](https://github.com/KelliCelia56/elegant-character-card/raw/refs/tags/v0.3.0/src/ecc-studio.html) 的 HTML 文件即可离线编辑。
 
 1. 点 **导入文件** 选择角色卡 PNG 或 JSON，或点 **新建空卡**。
 2. 在 **角色卡** 中修改设定和开场白。**世界书**、**正则脚本** 和 **酒馆助手** 各有独立编辑页。
@@ -79,7 +96,9 @@ ecc build -f png -o ../Mira2
 | 从空卡开始 | `ecc init Mira` |
 | 提取 PNG 内的原始 JSON | `ecc extract Mira.png` |
 | 从 JSON 拆卡 | `ecc repo Mira.json` |
+| 拆卡时单独保存内嵌图片 | `ecc repo Mira.png --split-inline-images` |
 | 导出酒馆兼容 JSON | `ecc build Mira` |
+| 导出同时含 `ccv3` 和 `chara` 的 PNG | `ecc build Mira -f png --legacy` |
 | 指定 PNG 底图 | `ecc build Mira -f png -b cover.png` |
 | 拆分、重建独立世界书 | `ecc world-book repo book.json -o lore` → `ecc world-book build lore -o edited.json` |
 

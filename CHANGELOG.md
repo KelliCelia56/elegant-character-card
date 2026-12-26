@@ -1,5 +1,14 @@
 # 更新日志
 
+## 0.3.0（2026-12-26）
+
+- `ecc repo --split-inline-images` 可将脚本、正则替换、开场白、世界书和扩展中的静态内嵌图片拆到 `embedded_assets/`。相同内容共用一份文件。默认建仓保留原文，旧仓库可直接构建。
+- `ecc build` 和 `ecc validate` 自动读取清单和当前图片。可以直接替换同格式图片，或移动脚本中的占位标记。缺图、路径越界、格式错误或引用损坏时会报告具体问题。
+- `ecc info` 和 `ecc validate` 分别统计标准资产、图片引用、去重数、MIME 类型和解码大小。读取 PNG 时显示角色卡元数据块的大小，若两块内容不同，会警告并优先读取 `ccv3`。
+- 酒馆兼容导出保留有内容的 `data.assets` 和多语言作者备注。
+
+[内嵌图片与清单](https://github.com/KelliCelia56/elegant-character-card/blob/v0.3.0/src/docs/01_仓库结构总览.md#4-内嵌图片与清单) · [npm 安装包](https://www.npmjs.com/package/@kellicelia56/ecc/v/0.3.0)
+
 ## 0.2.1（2026-12-25）
 
 - 同步 npm 和 GitHub 的 README。安装和升级都可运行 `npm install -g @kellicelia56/ecc@latest`，离线安装包也使用同一包名。

@@ -5,9 +5,11 @@ import { fileURLToPath } from "node:url";
 
 import YAML from "yaml";
 
+import type { InlineImage } from "../assets/inlineImages.js";
 import type { CharacterCardV3 } from "../models/cardSchemas.js";
 import { loadConfig } from "../config/loadConfig.js";
 import { stripCardMetadataFromPng } from "../png/metadata.js";
+import { writeEmbeddedAssets } from "./embeddedAssets.js";
 import {
   handleField,
   sanitizeFilename,
@@ -55,11 +57,13 @@ async function copyProjectDocsTo(repoDir: string): Promise<boolean> {
  *                         并保存为 `<repo>/character.png`，同时把相对路径写入
  *                         `_metadata.yaml` 的 `data.image_path`，作为 build PNG
  *                         时的默认底图。当来源是 JSON 时不传，`image_path` 为空。
+ * @param inlineImages     拆分模式下与卡内占位标记对应的图片，默认不拆分
  */
 export async function repositorize(
   card: CharacterCardV3,
   configPath = "config.yaml",
   sourceImagePath?: string,
+  inlineImages?: InlineImage[],
 ): Promise<string> {
   if (!card || !card.data) {
     throw new Error("Invalid character card data");
@@ -70,6 +74,7 @@ export async function repositorize(
 
   const basePath = sanitizeFilename(card.data.name);
   await mkdir(basePath, { recursive: true });
+  await writeEmbeddedAssets(basePath, inlineImages);
 
   // 复制项目内置的 yaml 规范文档到仓库 docs/ 子目录
   await copyProjectDocsTo(basePath);
@@ -83,7 +88,7 @@ export async function repositorize(
   }
 
   const metadata = structuredClone(card) as Record<string, unknown>;
-  const data = structuredClone(card.data) as Record<string, unknown>;
+  const data = metadata.data as Record<string, unknown>;
 
   // 写入仓库前：把 extensions.regex_scripts 转为友好（clean）格式，
   // 字段对齐 st-api-wrapper docs/regexScript/get.md。

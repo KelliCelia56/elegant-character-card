@@ -1,6 +1,6 @@
 {
   "name": "@kellicelia56/ecc",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "SillyTavern 角色卡命令行工具与离线编辑器",
   "license": "GPL-3.0-only",
   "author": "Lianues",
@@ -43,7 +43,7 @@
     "build": "tsc -p tsconfig.json && node scripts/copy-assets.cjs",
     "dev": "tsx src/cli/index.ts",
     "start": "node dist/cli/index.js",
-    "test": "vitest run",
+    "test": "vitest run --exclude \".agents/**\"",
     "prepack": "npm run build",
     "prepublishOnly": "npm test",
     "link": "npm run build && npm link",

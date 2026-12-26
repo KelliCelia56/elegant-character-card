@@ -7,7 +7,7 @@
 
 | 文件 | 适用范围 |
 |---|---|
-| [`01_仓库结构总览.md`](./01_仓库结构总览.md) | 整个仓库的目录结构、主 `_metadata.yaml`、`image_path` 默认底图机制 |
+| [`01_仓库结构总览.md`](./01_仓库结构总览.md) | 目录结构、主 `_metadata.yaml`、`image_path` 默认底图、[内嵌图片与清单](./01_仓库结构总览.md#4-内嵌图片与清单) |
 | [`02_extensions目录.md`](./02_extensions目录.md) | `extensions/_metadata.yaml`（角色级 SillyTavern 扩展字段，如 `talkativeness/fav/depth_prompt`） |
 | [`03_message目录.md`](./03_message目录.md) | `message/*.md`（开场白与备选问候）的命名与排序规则 |
 | [`04_world_book条目.md`](./04_world_book条目.md) | `world_book/entries/*.yaml` 每个世界书条目的所有字段 |

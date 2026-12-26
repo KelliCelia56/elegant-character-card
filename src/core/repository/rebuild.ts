@@ -6,6 +6,7 @@ import YAML from "yaml";
 
 import { loadConfig } from "../config/loadConfig.js";
 import { CharacterCardV3Schema, type CharacterCardV3 } from "../models/cardSchemas.js";
+import { restoreEmbeddedAssets } from "./embeddedAssets.js";
 import {
   loadArrayField,
   loadDictField,
@@ -58,6 +59,15 @@ export async function rebuildCard(
   basePath: string,
   configPath = "config.yaml",
 ): Promise<CharacterCardV3> {
+  return rebuildCardAs(basePath, configPath, (card) => card);
+}
+
+/** 输出格式转换可能过滤字段或生成顶层镜像，因此在转换后核对、回填实际输出。 */
+export async function rebuildCardAs<T>(
+  basePath: string,
+  configPath: string,
+  format: (card: CharacterCardV3) => T,
+): Promise<T> {
   const config = await loadConfig(configPath);
   const fieldsConfig = config.repositorize.fields;
 
@@ -116,10 +126,14 @@ export async function rebuildCard(
 
   metadata.data = data;
 
+  let card: CharacterCardV3;
   try {
-    return CharacterCardV3Schema.parse(metadata);
+    card = CharacterCardV3Schema.parse(metadata);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`Card validation failed: ${message}`);
   }
+  const output = format(card);
+  await restoreEmbeddedAssets(basePath, card, output);
+  return output;
 }

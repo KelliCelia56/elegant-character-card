@@ -8,6 +8,7 @@ import { repositorize } from "../../core/repository/repositorize.js";
 
 export interface RepoOptions {
   config?: string;
+  splitInlineImages?: boolean;
 }
 
 export async function runRepoCommand(input: string, options: RepoOptions): Promise<void> {
@@ -22,18 +23,24 @@ export async function runRepoCommand(input: string, options: RepoOptions): Promi
 
   console.log(`📁 正在仓库化: ${input}`);
 
-  const { card, upgradedFromV2 } = await loadCardFromFile(input);
+  const { card, upgradedFromV2, inlineImages } = await loadCardFromFile(input, {
+    inlineImages: options.splitInlineImages ? "split" : undefined,
+  });
   const configPath = options.config ?? "config.yaml";
 
   // PNG 输入时把原图传给 repositorize 以便提取/清洗为仓库根目录的裸图
   const sourceImagePath = ext === ".png" ? input : undefined;
-  const repoPath = await repositorize(card, configPath, sourceImagePath);
+  const repoPath = await repositorize(card, configPath, sourceImagePath, inlineImages?.images);
 
   console.log("✅ 仓库化成功");
   console.log(`- 角色名: ${card.data.name}`);
   console.log(`- 仓库目录: ${repoPath}`);
   console.log(`- 配置文件: ${configPath}`);
   console.log(`- 规范文档: ${path.join(repoPath, "docs")}（已自动复制项目内置 docs/）`);
+  if (inlineImages) {
+    console.log(`- 拆分内嵌图片: ${inlineImages.count} 处引用，去重后 ${inlineImages.images.length} 张`);
+    for (const warning of inlineImages.warnings) console.warn(`⚠️ ${warning}`);
+  }
   if (sourceImagePath) {
     console.log(`- 默认底图: ${path.join(repoPath, "character.png")}（已剥离 metadata chunk）`);
   } else {
@@ -50,5 +57,6 @@ export function registerRepoCommand(program: Command): void {
     .description("将角色卡转换为仓库化目录结构")
     .argument("<input>", "输入 PNG 或 JSON 文件")
     .option("-c, --config <file>", "配置文件路径", "config.yaml")
+    .option("--split-inline-images", "将静态内嵌图片按内容去重，拆到 embedded_assets/ 目录")
     .action(runRepoCommand);
 }

@@ -8,6 +8,7 @@ import { loadCardFromFile } from "../../core/card/loadCard.js";
 import { rebuildCard } from "../../core/repository/rebuild.js";
 import { parseYamlWithContext } from "../../core/repository/yamlError.js";
 import { rebuildWorldBook } from "../../core/worldBook/worldBookRepository.js";
+import { printAssetSummary } from "../assetSummary.js";
 
 export interface ValidateOptions {
   config?: string;
@@ -19,7 +20,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** 校验 PNG / JSON 角色卡文件 */
 async function validateCardFile(input: string): Promise<void> {
-  const { card, upgradedFromV2 } = await loadCardFromFile(input);
+  const loaded = await loadCardFromFile(input, { inlineImages: "scan" });
+  const { card, upgradedFromV2 } = loaded;
 
   console.log("✅ 校验通过");
   console.log(`- 文件: ${input}`);
@@ -27,7 +29,7 @@ async function validateCardFile(input: string): Promise<void> {
   console.log(`- 创作者: ${card.data.creator}`);
   console.log(`- 规范: ${card.spec} v${card.spec_version}`);
   console.log(`- 设定条目数: ${card.data.world_book?.entries.length ?? 0}`);
-  console.log(`- 资源数: ${card.data.assets?.length ?? 0}`);
+  printAssetSummary(loaded);
   if (upgradedFromV2) {
     console.log("- 兼容提示: 输入为 V2，已按 V3 规范完成校验");
   }
@@ -42,7 +44,7 @@ async function validateCardRepo(repoDir: string, configPath: string): Promise<vo
   console.log(`- 角色名: ${card.data.name}`);
   console.log(`- 规范: ${card.spec} v${card.spec_version}`);
   console.log(`- 设定条目数: ${card.data.world_book?.entries.length ?? 0}`);
-  console.log(`- 资源数: ${card.data.assets?.length ?? 0}`);
+  printAssetSummary({ card });
 }
 
 /** 校验世界书仓库目录（dry-run 重建世界书） */

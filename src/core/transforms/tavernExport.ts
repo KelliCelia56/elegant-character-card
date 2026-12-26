@@ -453,7 +453,7 @@ function nowIsoDate(): string {
  *   character_version, alternate_greetings, extensions, group_only_greetings,
  *   character_book
  */
-export function convertV3ToTavernCard(card: CharacterCardV3): AnyRecord {
+export function convertV3ToTavernCard(card: CharacterCardV3) {
   const data = card.data;
   const messages = Array.isArray(data.message) ? data.message : [];
   const firstMes = messages.length > 0 ? messages[0] : "";
@@ -501,9 +501,15 @@ export function convertV3ToTavernCard(card: CharacterCardV3): AnyRecord {
   if (characterBook) {
     tavernData.character_book = characterBook;
   }
+  if (data.assets?.length) {
+    tavernData.assets = data.assets;
+  }
+  if (data.creator_notes_multilingual && Object.keys(data.creator_notes_multilingual).length) {
+    tavernData.creator_notes_multilingual = data.creator_notes_multilingual;
+  }
 
   // 顶层（严格按参考顺序）
-  const tavernCard: AnyRecord = {
+  const tavernCard = {
     name: data.name,
     description: data.description,
     personality: data.personality,

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 
 import { embedCardMetadata } from "../../core/png/metadata.js";
-import { getRepoImagePath, rebuildCard } from "../../core/repository/rebuild.js";
+import { getRepoImagePath, rebuildCardAs } from "../../core/repository/rebuild.js";
 import { convertV3ToTavernCard } from "../../core/transforms/tavernExport.js";
 import { withContributorsHeader } from "../../core/transforms/contributors.js";
 
@@ -59,14 +59,14 @@ export async function runBuildCommand(
 
   console.log(`🔨 正在重建: ${path.resolve(repoPath)}`);
 
-  const card = await rebuildCard(repoPath, configPath);
   const useTavernFormat = !options.internal;
-  const exportPayload = withContributorsHeader(
+  const payload = await rebuildCardAs(repoPath, configPath, (card) =>
     useTavernFormat ? convertV3ToTavernCard(card) : card,
   );
+  const exportPayload = withContributorsHeader(payload);
   // 酒馆原生导出使用 4 空格缩进；项目内部 V3 保持 2 空格
   const exportJson = JSON.stringify(exportPayload, null, useTavernFormat ? 4 : 2);
-  const outputBase = options.output ?? `${card.data.name}_rebuilt`;
+  const outputBase = options.output ?? `${payload.data.name}_rebuilt`;
 
   if (format === "json") {
     const outputFile = `${outputBase}.json`;

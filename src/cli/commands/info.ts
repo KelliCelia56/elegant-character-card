@@ -4,6 +4,7 @@ import path from "node:path";
 import { Command } from "commander";
 
 import { loadCardFromFile } from "../../core/card/loadCard.js";
+import { printAssetSummary } from "../assetSummary.js";
 
 function formatTimestamp(value: number | null | undefined): string | null {
   if (!value) {
@@ -31,7 +32,8 @@ export async function runInfoCommand(
     throw new Error("info 输入必须是 PNG 或 JSON 文件");
   }
 
-  const { card, upgradedFromV2 } = await loadCardFromFile(input);
+  const loaded = await loadCardFromFile(input, { inlineImages: "scan" });
+  const { card, upgradedFromV2 } = loaded;
   const data = card.data;
 
   console.log("=".repeat(72));
@@ -64,6 +66,7 @@ export async function runInfoCommand(
   console.log(`- mes_example: ${data.mes_example.length} 字符`);
   console.log(`- message: ${data.message.length}`);
   console.log(`- group_only_greetings: ${data.group_only_greetings.length}`);
+  printAssetSummary(loaded);
 
   if (data.world_book) {
     console.log("\n📚 World Book:");
