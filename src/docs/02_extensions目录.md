@@ -72,10 +72,10 @@ my_plugin_settings:
 | `findRegex` | string | 查找正则。 |
 | `replaceRegex` | string | 替换文本（对应原始 `replaceString`）。 |
 | `trimRegex` | string[] | 修剪文本列表（对应原始 `trimStrings`）。 |
-| `targets` | string[] | 作用位置：`userInput` / `aiOutput` / `slashCommands` / `worldBook` / `reasoning`（原 `placement` 数字 1/2/3/5/6）。 |
+| `targets` | (string \| number)[] | 作用位置：`userInput` / `aiOutput` / `slashCommands` / `worldBook` / `reasoning`（原 `placement` 数字 1/2/3/5/6）。未知位置保留原数字和顺序。 |
 | `view` | string[] | 视图过滤：`user`（仅显示，对应 `markdownOnly`）/ `model`（仅发送 AI，对应 `promptOnly`）。空表示全部生效。 |
 | `runOnEdit` | boolean | 是否在编辑时运行。 |
-| `macroMode` | string | 宏替换模式：`none` / `raw` / `escaped`（对应原 `substituteRegex` 0/1/2）。 |
+| `macroMode` | string \| number | 宏替换模式：`none` / `raw` / `escaped`（对应原 `substituteRegex` 0/1/2）。未知模式保留原数字。 |
 | `minDepth` | number \| null | 最小深度。 |
 | `maxDepth` | number \| null | 最大深度。 |
 | `other` | object | （可选）兜底容器，保留原生 yaml 中其它未识别字段，保证无损往返。 |
@@ -99,6 +99,31 @@ macroMode: none
 minDepth: null
 maxDepth: null
 ```
+
+### 单独导出酒馆正则 JSON
+
+在仓库根目录用 `.` 表示当前仓库。也可以把 `.` 换成仓库路径、角色卡 PNG 或角色卡 JSON。自定义仓库需要沿用建仓时的 `-c` 配置。通过 `ecc repo --split-inline-images` 拆出的图片会从当前仓库回填。
+
+```sh
+ecc regex export . --single 2 -o 状态栏.json
+ecc regex export . --split -o 全部正则
+ecc regex export . --merge -o 全部正则.json
+ecc regex export . --split --select 1,3 -o 部分正则
+ecc regex export . --merge --select 1,3 -o 部分正则.json
+ecc regex export . --merge -c ../自定义.yaml -o 自定义正则.json
+```
+
+| 模式 | 输出内容 | 省略 `-o` 时的路径 |
+| --- | --- | --- |
+| `--single 2` | 第 2 条脚本对象 | `序号_脚本名.json` |
+| `--split` | 目录内每个文件一个脚本对象 | `角色名_正则/` |
+| `--merge` | 按执行顺序排列的脚本对象数组，单条时也是数组 | `角色名_正则.json` |
+
+三种模式任选一种。`--select` 适用于逐条和合并导出，省略时包含全部脚本。序号从 1 开始，按实际列表计算。例如仓库文件为 `2_甲.yaml`、`10_乙.yaml` 时，`--single 2` 选中乙。序号不能重复或越界。逐条文件名保留原序号并按总数补零，过滤路径分隔符等特殊字符。遇到目标文件已存在时，请换一个输出位置。
+
+独立文件直接包含 `scriptName`、`placement`、`replaceString`、`disabled` 等酒馆原生字段。`other` 中的扩展字段会还原到脚本对象上。不会添加角色卡外层、`contributors` 或仓库的 `_filename`。合并只将对象放入数组，各条脚本的捕获组、宏、HTML 和换行相互独立。
+
+在 ECC 文件工坊中，**正则脚本** 页只导出勾选项，**转换与导出** 页的两个正则选项始终导出全部。多个文件会打包为 ZIP，解压后可用 **导入 JSON / HTML** 逐个导入。合并数组可以直接导入。
 
 ## 6. `extensions/tavern_helper/` 酒馆助手脚本（JS-Slash-Runner）
 

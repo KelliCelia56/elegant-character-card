@@ -519,6 +519,14 @@
     .regex-shell, .helper-shell, .export-shell { display: grid; grid-template-rows: 58px minmax(0, 1fr); height: 100%; min-height: 0; }
     .regex-body, .helper-body { min-height: 0; padding: 18px 20px 30px; overflow: auto; }
     .regex-layout, .helper-layout { grid-template-columns: 330px minmax(0, 1fr); min-height: 100%; }
+    .regex-batch { display: grid; gap: 8px; padding: 10px; border-bottom: 1px solid var(--line); }
+    .regex-batch > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .regex-batch .toolbar-meta { margin-right: auto; }
+    .regex-batch .button:not(.ghost) { flex: 1; }
+    .regex-item { display: grid; grid-template-columns: 40px minmax(0, 1fr); border-bottom: 1px solid var(--line); }
+    .regex-item > label { display: grid; place-items: center; cursor: pointer; }
+    .regex-item .compact-row { border-bottom: 0; padding-left: 7px; }
+    .regex-item .compact-row-title, .regex-item .row-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .regex-editor-grid, .helper-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
     .helper-format-note { padding: 10px 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; line-height: 1.55; }
     .helper-format-note strong { color: var(--valid); }
@@ -1026,6 +1034,8 @@
       selectedEntry: 0,
       regexSearch: "",
       selectedRegex: 0,
+      // 按对象记录勾选，编辑名称、重复 ID 和删除前一行都不会改变选中的脚本。
+      regexSelection: new Set(),
       helperSearch: "",
       selectedHelper: "",
       tavernHelperMigration: { migrated: 0, merged: 0 },
@@ -1238,6 +1248,11 @@
       return normalizeWorldBook(payload, fallbackName);
     }
 
+    function hasNativeRegexFields(script) {
+      return ["scriptName", "placement", "substituteRegex", "replaceString", "trimStrings",
+        "markdownOnly", "promptOnly", "disabled"].some((key) => key in script);
+    }
+
     function regexNativeToClean(native) {
       if (!isRecord(native)) return { id: nextUuid(), name: "未命名正则", enabled: true, findRegex: "", replaceRegex: "", trimRegex: [], targets: [], view: [], runOnEdit: true, macroMode: "none", minDepth: null, maxDepth: null, other: { _raw: native } };
       const friendlySignal =
@@ -1247,27 +1262,20 @@
         "replaceRegex" in native ||
         "trimRegex" in native ||
         ("view" in native && Array.isArray(native.view));
-      const nativeSignal =
-        "scriptName" in native ||
-        "placement" in native ||
-        "substituteRegex" in native ||
-        "replaceString" in native ||
-        "trimStrings" in native ||
-        "markdownOnly" in native ||
-        "promptOnly" in native ||
-        "disabled" in native;
-      if (friendlySignal && !nativeSignal) {
+      const id = typeof native.id === "string" ? native.id : nextUuid();
+      if (friendlySignal && !hasNativeRegexFields(native)) {
         return {
-          id: asString(native.id) || nextUuid(),
+          ...native,
+          id,
           name: asString(native.name, "未命名正则"),
           enabled: native.enabled !== false,
           findRegex: asString(native.findRegex),
           replaceRegex: asString(native.replaceRegex),
           trimRegex: asStringArray(native.trimRegex),
-          targets: asStringArray(native.targets),
+          targets: Array.isArray(native.targets) ? [...native.targets] : asStringArray(native.targets),
           view: asStringArray(native.view),
           runOnEdit: native.runOnEdit !== false,
-          macroMode: ["none", "raw", "escaped"].includes(native.macroMode) ? native.macroMode : "none",
+          macroMode: Number.isFinite(native.macroMode) || ["none", "raw", "escaped"].includes(native.macroMode) ? native.macroMode : "none",
           minDepth: pickNumOrNull(native.minDepth),
           maxDepth: pickNumOrNull(native.maxDepth),
           other: isRecord(native.other) ? deepClone(native.other) : {},
@@ -1276,21 +1284,19 @@
       const known = new Set([
         "id", "scriptName", "disabled", "runOnEdit", "findRegex", "replaceString",
         "trimStrings", "placement", "substituteRegex", "minDepth", "maxDepth",
-        "markdownOnly", "promptOnly",
+        "markdownOnly", "promptOnly", "_filename",
       ]);
-      const other = {};
-      for (const [key, value] of Object.entries(native)) {
-        if (!known.has(key)) other[key] = value;
-      }
+      const other = Object.fromEntries(Object.entries(native).filter(([key]) => !known.has(key)));
       const targets = Array.isArray(native.placement)
-        ? native.placement.map((value) => PLACEMENT_TO_TARGET[value]).filter(Boolean)
+        ? native.placement.filter(Number.isFinite).map((value) => PLACEMENT_TO_TARGET[value] ?? value)
         : [];
       const view = [];
       if (native.markdownOnly === true) view.push("user");
       if (native.promptOnly === true) view.push("model");
-      const macroMode = ({ 0: "none", 1: "raw", 2: "escaped" })[Number(native.substituteRegex)] || "none";
+      const macro = Number(native.substituteRegex);
+      const macroMode = ({ 0: "none", 1: "raw", 2: "escaped" })[macro] ?? (Number.isFinite(macro) ? macro : "none");
       return {
-        id: asString(native.id) || nextUuid(),
+        id,
         name: asString(native.scriptName, "未命名正则"),
         enabled: native.disabled !== true,
         findRegex: asString(native.findRegex),
@@ -1308,27 +1314,37 @@
 
     function regexCleanToNative(clean) {
       if (!isRecord(clean)) return {};
-      const placement = asStringArray(clean.targets)
-        .map((target) => TARGET_TO_PLACEMENT[target])
+      if (hasNativeRegexFields(clean)) {
+        const { _filename, ...native } = clean;
+        return native;
+      }
+      const {
+        id, name, findRegex, replaceRegex, trimRegex, targets, enabled, view, runOnEdit,
+        macroMode, minDepth, maxDepth, other, _filename, ...extra
+      } = clean;
+      const placement = (Array.isArray(targets) ? targets : asStringArray(targets))
+        .map((target) => typeof target === "number" ? target : TARGET_TO_PLACEMENT[target])
         .filter((value) => typeof value === "number");
-      const view = asStringArray(clean.view);
-      const other = isRecord(clean.other) ? deepClone(clean.other) : {};
-      return {
-        id: asString(clean.id),
-        scriptName: asString(clean.name),
-        findRegex: asString(clean.findRegex),
-        replaceString: asString(clean.replaceRegex),
-        trimStrings: asStringArray(clean.trimRegex),
+      const views = asStringArray(view);
+      const native = {
+        id: asString(id),
+        scriptName: asString(name),
+        findRegex: asString(findRegex),
+        replaceString: asString(replaceRegex),
+        trimStrings: asStringArray(trimRegex),
         placement,
-        disabled: clean.enabled === false,
-        markdownOnly: view.includes("user"),
-        promptOnly: view.includes("model"),
-        runOnEdit: clean.runOnEdit !== false,
-        substituteRegex: ({ none: 0, raw: 1, escaped: 2 })[clean.macroMode] ?? 0,
-        minDepth: pickNumOrNull(clean.minDepth),
-        maxDepth: pickNumOrNull(clean.maxDepth),
-        ...other,
+        disabled: enabled === false,
+        markdownOnly: views.includes("user"),
+        promptOnly: views.includes("model"),
+        runOnEdit: runOnEdit !== false,
+        substituteRegex: typeof macroMode === "number" ? macroMode : ({ none: 0, raw: 1, escaped: 2 })[macroMode] ?? 0,
+        minDepth: pickNumOrNull(minDepth),
+        maxDepth: pickNumOrNull(maxDepth),
+        ...extra,
+        ...(isRecord(other) ? other : {}),
       };
+      delete native._filename;
+      return native;
     }
 
     function tavernHelperButtons(value) {
@@ -2483,11 +2499,59 @@
       downloadBlob(new Blob([text], { type }), filename);
     }
 
+    function regexFilename(value) {
+      const name = asString(value).replace(/[\x00-\x1f\x7f]/g, "_");
+      return safeFilename(Array.from(name).slice(0, 56).join(""));
+    }
+
+    function regexExportFiles(scripts, { split, merge, selection, baseName, folder = "" }) {
+      const files = [];
+      const merged = [];
+      function add(name, data) {
+        files.push({ name, bytes: textEncoder.encode(JSON.stringify(data, null, 4) + "\n"), type: "application/json" });
+      }
+      // 只按原列表遍历，勾选先后与搜索结果都不改变执行顺序。
+      scripts.forEach((script, index) => {
+        if (selection && !selection.has(script)) return;
+        const native = regexCleanToNative(script);
+        if (split) {
+          const number = String(index + 1).padStart(String(scripts.length).length, "0");
+          add(folder + number + "_" + regexFilename(native.scriptName) + ".json", native);
+        }
+        if (merge) merged.push(native);
+      });
+      if (merged.length) add(regexFilename(baseName) + ".regex.json", merged);
+      return files;
+    }
+
+    function downloadExportFiles(files, packageName) {
+      if (files.length === 1) {
+        downloadBytes(files[0].bytes, files[0].name, files[0].type);
+        toast("已生成 " + files[0].name);
+      } else {
+        const zip = new ZipWriter();
+        files.forEach((file) => zip.add(file.name, file.bytes));
+        downloadBytes(zip.generate(), packageName, "application/zip");
+        toast("已打包 " + files.length + " 个文件");
+      }
+    }
+
+    function exportCheckedRegex(merge) {
+      const baseName = state.card.data.name;
+      const files = regexExportFiles(getRegexScripts(), {
+        split: !merge, merge, selection: state.regexSelection, baseName,
+      });
+      if (!files.length) return toast("请先勾选要导出的正则脚本", "warn");
+      downloadExportFiles(files, regexFilename(baseName) + "_正则.zip");
+      setStatus("已导出 " + state.regexSelection.size + " 条正则脚本 · " + files.length + " 个文件");
+    }
+
     async function collectExportFiles() {
       const files = [];
       const baseName = safeFilename(state.card.data.name);
-      const tavernPayload = withContributorsHeader(convertV3ToTavernCard(state.card));
-      const tavernJson = JSON.stringify(tavernPayload, null, 4) + "\n";
+      const tavernJson = state.exportSelection.has("tavern-json") || state.exportSelection.has("png")
+        ? JSON.stringify(withContributorsHeader(convertV3ToTavernCard(state.card)), null, 4) + "\n"
+        : "";
       if (state.exportSelection.has("tavern-json")) {
         files.push({ name: baseName + ".json", bytes: textEncoder.encode(tavernJson), type: "application/json" });
       }
@@ -2520,6 +2584,14 @@
           bytes: await buildRepositoryZip(state.card),
           type: "application/zip",
         });
+      }
+      const split = state.exportSelection.has("regex-split");
+      const merge = state.exportSelection.has("regex-merge");
+      if (split || merge) {
+        files.push(...regexExportFiles(getRegexScripts(), {
+          split, merge, baseName: state.card.data.name,
+          folder: state.exportSelection.size > 1 ? "regex_scripts/" : "",
+        }));
       }
       const helperSettings = peekTavernHelperSettings();
       if (state.exportSelection.has("helper-settings")) {
@@ -2582,16 +2654,7 @@
       try {
         const files = await collectExportFiles();
         if (!files.length) throw new Error("当前选择没有可生成的文件");
-        if (files.length === 1) {
-          downloadBytes(files[0].bytes, files[0].name, files[0].type);
-          toast("已生成 " + files[0].name);
-        } else {
-          const zip = new ZipWriter();
-          files.forEach((file) => zip.add(file.name, file.bytes));
-          const packageName = safeFilename(state.card.data.name) + "_ECC导出包.zip";
-          downloadBytes(zip.generate(), packageName, "application/zip");
-          toast("已打包 " + files.length + " 个文件");
-        }
+        downloadExportFiles(files, safeFilename(state.card.data.name) + "_ECC导出包.zip");
         setStatus("导出完成 · " + files.length + " 个文件");
       } catch (error) {
         toast(error.message || String(error), "error");
@@ -3024,6 +3087,20 @@
         + "</div></div>";
     }
 
+    function resetRegexView() {
+      state.selectedRegex = 0;
+      state.regexSearch = "";
+      state.regexSelection.clear();
+      state.exportSelection.delete("regex-split");
+      state.exportSelection.delete("regex-merge");
+    }
+
+    function updateRegexSelection() {
+      const count = state.regexSelection.size;
+      $("#regex-count").textContent = "已选 " + count + " 条";
+      $$("[data-requires-selection]").forEach((button) => { button.disabled = !count; });
+    }
+
     function regexFilteredScripts() {
       const search = state.regexSearch.trim().toLocaleLowerCase("zh-CN");
       return getRegexScripts()
@@ -3041,7 +3118,9 @@
         + '<div class="field"><label for="regex-id">ID</label><input class="input code" id="regex-id" data-regex-field="id" value="' + escapeHtml(script.id) + '"></div>'
         + '<div class="field full"><label for="regex-find">查找正则</label><input class="input code" id="regex-find" data-regex-field="findRegex" value="' + escapeHtml(script.findRegex) + '"></div>'
         + '<div class="field full"><label>作用目标</label><div class="targets">' + targets + "</div></div>"
-        + '<div class="field"><label for="regex-macro">宏替换</label><select class="select" id="regex-macro" data-regex-field="macroMode"><option value="none" ' + (script.macroMode === "none" ? "selected" : "") + '>不替换</option><option value="raw" ' + (script.macroMode === "raw" ? "selected" : "") + '>原始宏</option><option value="escaped" ' + (script.macroMode === "escaped" ? "selected" : "") + ">转义宏</option></select></div>"
+        + '<div class="field"><label for="regex-macro">宏替换</label><select class="select" id="regex-macro" data-regex-field="macroMode">'
+        + (Number.isFinite(script.macroMode) ? '<option selected disabled>保留原值 ' + script.macroMode + '</option>' : "")
+        + '<option value="none" ' + (script.macroMode === "none" ? "selected" : "") + '>不替换</option><option value="raw" ' + (script.macroMode === "raw" ? "selected" : "") + '>原始宏</option><option value="escaped" ' + (script.macroMode === "escaped" ? "selected" : "") + ">转义宏</option></select></div>"
         + '<div class="field"><label>运行选项</label><div class="targets"><label><input type="checkbox" data-regex-field="enabled" ' + (script.enabled ? "checked" : "") + '>启用</label><label><input type="checkbox" data-regex-field="runOnEdit" ' + (script.runOnEdit ? "checked" : "") + '>编辑时运行</label><label><input type="checkbox" data-regex-view="user" ' + (script.view.includes("user") ? "checked" : "") + '>用户视图</label><label><input type="checkbox" data-regex-view="model" ' + (script.view.includes("model") ? "checked" : "") + ">模型视图</label></div></div>"
         + '<div class="field"><label for="regex-min">最小深度</label><input class="input code" type="number" id="regex-min" data-regex-field="minDepth" value="' + (script.minDepth ?? "") + '"></div>'
         + '<div class="field"><label for="regex-max">最大深度</label><input class="input code" type="number" id="regex-max" data-regex-field="maxDepth" value="' + (script.maxDepth ?? "") + '"></div>'
@@ -3055,16 +3134,24 @@
       state.selectedRegex = Math.min(Math.max(state.selectedRegex, 0), Math.max(scripts.length - 1, 0));
       const filtered = regexFilteredScripts();
       const rows = filtered.map(({ script, index }) => (
-        '<button type="button" class="compact-row ' + (index === state.selectedRegex ? "active" : "") + '" data-regex-index="' + index + '"><span><span class="compact-row-title">' + escapeHtml(script.name || "未命名正则") + '</span><span class="row-meta">' + escapeHtml(script.findRegex || "未设置查找表达式") + '</span></span><span class="compact-row-meta">' + (script.enabled ? "启用" : "停用") + "</span></button>"
+        '<div class="regex-item"><label><input type="checkbox" data-regex-check="' + index + '" aria-label="选择第 ' + (index + 1) + ' 条正则 ' + escapeHtml(script.name) + '" ' + (state.regexSelection.has(script) ? "checked" : "") + '></label>'
+        + '<button type="button" class="compact-row ' + (index === state.selectedRegex ? "active" : "") + '" data-regex-index="' + index + '"><span><span class="compact-row-title">' + (index + 1) + ". " + escapeHtml(script.name || "未命名正则") + '</span><span class="row-meta">' + escapeHtml(script.findRegex || "未设置查找表达式") + '</span></span><span class="compact-row-meta">' + (script.enabled ? "启用" : "停用") + "</span></button></div>"
       )).join("");
       const selected = scripts[state.selectedRegex];
       $("#view-regex").innerHTML =
         '<div class="regex-shell">'
         + '<div class="section-toolbar"><h1>正则脚本</h1><span class="toolbar-meta">' + scripts.length + ' 个脚本</span><span class="toolbar-spacer"></span><button type="button" class="button" data-action="import-regex">导入 JSON / HTML</button><button type="button" class="button primary" data-action="add-regex">新建脚本</button></div>'
         + '<div class="regex-body"><div class="regex-layout">'
-        + '<div class="list-pane"><div class="list-pane-head"><input class="input" id="regex-search" value="' + escapeHtml(state.regexSearch) + '" placeholder="搜索脚本"></div><div class="compact-list">' + (rows || '<div class="empty-state" style="min-height:220px;padding:20px"><div>没有匹配的脚本</div></div>') + "</div></div>"
+        + '<div class="list-pane"><div class="list-pane-head"><input class="input" id="regex-search" value="' + escapeHtml(state.regexSearch) + '" placeholder="搜索脚本"></div>'
+        + '<div class="regex-batch"><div><span id="regex-count" class="toolbar-meta" aria-live="polite"></span>'
+        + '<button type="button" class="button ghost small" data-action="regex-select-all" ' + (filtered.length ? "" : "disabled") + '>' + (state.regexSearch.trim() ? "全选搜索结果" : "全选") + '</button>'
+        + '<button type="button" class="button ghost small" data-action="regex-clear" data-requires-selection>取消全选</button></div>'
+        + '<div><button type="button" class="button" data-action="regex-split" data-requires-selection>逐条导出</button>'
+        + '<button type="button" class="button" data-action="regex-merge" data-requires-selection>合并导出</button></div></div>'
+        + '<div class="compact-list">' + (rows || '<div class="empty-state" style="min-height:220px;padding:20px"><div>' + (scripts.length ? "没有匹配的脚本" : "尚未添加脚本") + '</div></div>') + "</div></div>"
         + '<div class="detail-pane">' + (selected ? renderRegexEditor(selected) : '<div class="empty-state"><div class="empty-state-inner"><h2>当前没有正则脚本</h2><p>可导入酒馆原生 JSON、带元数据 HTML，或新建脚本。</p><button type="button" class="button primary" data-action="add-regex">新建脚本</button></div></div>') + "</div>"
         + "</div></div></div>";
+      updateRegexSelection();
     }
 
     function tavernHelperFilteredRows() {
@@ -3156,6 +3243,8 @@
       { id: "raw-json", name: "PNG 原始 JSON", extension: ".json", description: "仅 pretty-print，不升级、不注入 contributors", requires: "raw" },
       { id: "base-png", name: "裸底图 PNG", extension: ".png", description: "剥离 ccv3/chara metadata chunk" },
       { id: "repo-zip", name: "ECC 仓库 ZIP", extension: ".zip", description: "可解压后交给 ecc build；正文与世界书条目已拆分" },
+      { id: "regex-split", name: "全部正则逐条导出", extension: ".json", description: "每条脚本一个 JSON，多个文件会打包为 ZIP", requires: "regex" },
+      { id: "regex-merge", name: "全部正则合并导出", extension: ".json", description: "按执行顺序生成一个酒馆原生正则数组，包含停用脚本", requires: "regex" },
       { id: "helper-settings", name: "酒馆助手设置 JSON", extension: ".json", description: "插件 CharacterSettings 新格式，含 scripts 与角色 variables", requires: "helper" },
       { id: "helper-legacy", name: "酒馆助手旧字段 JSON", extension: ".json", description: "TavernHelper_scripts 旧数组，用于兼容与迁移检查", requires: "helper" },
       { id: "world-native", name: "酒馆原生世界书", extension: ".json", description: "entries 对象、camelCase、扁平字段，可直接导入酒馆", requires: "world" },
@@ -3164,18 +3253,15 @@
     ];
 
     function renderExportView() {
-      const hasWorld = Boolean(state.card.data.world_book);
-      const hasRaw = Boolean(state.rawPayload);
       const helperCounts = tavernHelperCounts();
-      const hasHelper = helperCounts.scripts > 0 || helperCounts.variables > 0;
+      const available = {
+        world: Boolean(state.card.data.world_book),
+        raw: Boolean(state.rawPayload),
+        helper: helperCounts.scripts > 0 || helperCounts.variables > 0,
+        regex: getRegexScripts().length > 0,
+      };
       const formatRows = exportFormats.map((format) => {
-        const disabled = format.requires === "world"
-          ? !hasWorld
-          : format.requires === "raw"
-            ? !hasRaw
-            : format.requires === "helper"
-              ? !hasHelper
-              : false;
+        const disabled = format.requires && !available[format.requires];
         return (
           '<label class="format-row ' + (disabled ? "disabled" : "") + '">'
           + '<input type="checkbox" data-export-format="' + format.id + '" ' + (state.exportSelection.has(format.id) ? "checked" : "") + " " + (disabled ? "disabled" : "") + ">"
@@ -3193,7 +3279,7 @@
         + '<div class="export-body">'
         + '<section><div class="export-panel"><div class="panel-head"><h2>输出格式</h2><span class="toolbar-spacer"></span><button type="button" class="button ghost small" data-action="select-common-formats">选择常用项</button></div>' + formatRows + "</div>"
         + '<div class="export-summary"><strong style="color:var(--ink)">一致性检查：</strong> ' + (counts.errors ? counts.errors + " 个错误" : "无错误") + "，" + counts.warnings + " 个提醒。"
-        + (state.exportSelection.size > 1 ? " 多个结果会合并为一个 ZIP 下载包。" : " 单个结果会直接下载。") + "</div></section>"
+        + " 单个文件直接下载，多个文件打包为 ZIP。</div></section>"
         + '<aside class="base-panel"><div class="panel-head"><h2>PNG 底图与选项</h2></div><div class="base-content"><div class="base-preview" style="position:relative">' + preview + '</div><button type="button" class="button" style="width:100%" data-action="choose-base-image">选择 PNG 底图</button><div class="option-list">'
         + '<label class="inline-check"><input type="checkbox" data-option="pngLegacy" ' + (state.pngLegacy ? "checked" : "") + ">同时写入 legacy chara chunk</label>"
         + '<span class="field-help">底图优先级：手动选择 / 导入 PNG 的裸图 / 离线默认封面。已有 ccv3/chara 会先剥离再写入。</span>'
@@ -3290,7 +3376,7 @@
       state.cardTab = "basic";
       state.selectedMessage = 0;
       state.selectedEntry = 0;
-      state.selectedRegex = 0;
+      resetRegexView();
       state.selectedHelper = "";
       state.helperSearch = "";
       state.tavernHelperMigration = { migrated: 0, merged: 0 };
@@ -3337,7 +3423,7 @@
       state.cardTab = "basic";
       state.selectedMessage = 0;
       state.selectedEntry = 0;
-      state.selectedRegex = 0;
+      resetRegexView();
       state.selectedHelper = "";
       state.helperSearch = "";
       state.tavernHelperMigration = parsed.tavernHelperMigration;
@@ -3447,6 +3533,7 @@
         throw new Error("正则脚本只支持 JSON 或 HTML");
       }
       state.selectedRegex = scripts.length - 1;
+      state.regexSearch = "";
       markDirty("已导入正则脚本");
       switchView("regex");
       toast("已导入 " + file.name);
@@ -3556,7 +3643,12 @@
       }
       if (extension !== "json") throw new Error("不支持 ." + extension + " 文件");
       const payload = parseJson(await file.text(), file.name);
-      if (isRecord(payload) && isRecord(payload.data)) {
+      // 第三方正则也可能带有 data、entries 等扩展字段，优先识别明确的脚本。
+      const isRegex = (item) => isRecord(item) && "findRegex" in item
+        && ("scriptName" in item || "replaceString" in item || "replaceRegex" in item);
+      if (isRegex(payload) || (Array.isArray(payload) && payload.length && payload.every(isRegex))) {
+        await importRegexFile(file);
+      } else if (isRecord(payload) && isRecord(payload.data)) {
         await importCardFile(file);
       } else if (isRecord(payload) && (isRecord(payload.entries) || Array.isArray(payload.entries))) {
         await importWorldFiles([file]);
@@ -3626,7 +3718,7 @@
         if (Array.isArray(clone.regex_scripts)) clone.regex_scripts = clone.regex_scripts.map(regexNativeToClean);
         state.tavernHelperMigration = normalizeTavernHelperExtensions(clone);
         state.card.data.extensions = clone;
-        state.selectedRegex = 0;
+        resetRegexView();
         state.selectedHelper = "";
         markDirty("已应用 extensions JSON");
         renderAll();
@@ -3644,7 +3736,7 @@
         state.rawPayload = deepClone(payload);
         state.selectedMessage = 0;
         state.selectedEntry = 0;
-        state.selectedRegex = 0;
+        resetRegexView();
         state.selectedHelper = "";
         state.tavernHelperMigration = parsed.tavernHelperMigration;
         markDirty("已应用角色卡 JSON");
@@ -3996,6 +4088,8 @@
       if (!script) return;
       openConfirmModal("删除正则脚本", "将删除“" + (script.name || "未命名正则") + "”。", () => {
         scripts.splice(state.selectedRegex, 1);
+        state.regexSelection.delete(script);
+        if (!scripts.length) resetRegexView();
         state.selectedRegex = Math.min(state.selectedRegex, Math.max(scripts.length - 1, 0));
         markDirty("已删除正则脚本");
         renderRegexView();
@@ -4023,7 +4117,9 @@
             label: "应用到脚本",
             primary: true,
             onClick: () => {
-              getRegexScripts()[state.selectedRegex] = htmlToRegex($("#regex-html-editor").value, script);
+              const updated = htmlToRegex($("#regex-html-editor").value, script);
+              getRegexScripts()[state.selectedRegex] = updated;
+              if (state.regexSelection.delete(script)) state.regexSelection.add(updated);
               markDirty("已从 HTML 更新正则脚本");
               closeModal();
               renderRegexView();
@@ -4086,6 +4182,13 @@
       if (["enabled", "runOnEdit"].includes(field)) script[field] = element.checked;
       else if (["minDepth", "maxDepth"].includes(field)) script[field] = element.value === "" ? null : Number(element.value);
       else script[field] = element.value;
+      const row = $("#view-regex .compact-row.active");
+      if (row && field === "name") {
+        row.querySelector(".compact-row-title").textContent = (state.selectedRegex + 1) + ". " + (script.name || "未命名正则");
+        row.parentElement.querySelector("input").setAttribute("aria-label", "选择第 " + (state.selectedRegex + 1) + " 条正则 " + script.name);
+      }
+      if (row && field === "enabled") row.querySelector(".compact-row-meta").textContent = script.enabled ? "启用" : "停用";
+      if (row && field === "findRegex") row.querySelector(".row-meta").textContent = script.findRegex || "未设置查找表达式";
       if (field === "replaceRegex") {
         const count = element.closest(".field")?.querySelector(".char-count");
         if (count) count.textContent = element.value.length + " 字";
@@ -4171,12 +4274,24 @@
         case "world-settings": openWorldSettings(); break;
         case "export-world": exportWorldBookDialog(); break;
         case "import-regex": $("#regexFileInput").click(); break;
+        case "regex-select-all":
+          regexFilteredScripts().forEach(({ script }) => state.regexSelection.add(script));
+          $$("[data-regex-check]").forEach((input) => { input.checked = true; });
+          updateRegexSelection();
+          break;
+        case "regex-clear":
+          state.regexSelection.clear();
+          $$("[data-regex-check]").forEach((input) => { input.checked = false; });
+          updateRegexSelection();
+          break;
+        case "regex-split": exportCheckedRegex(false); break;
+        case "regex-merge": exportCheckedRegex(true); break;
         case "add-regex": addRegex(); break;
         case "delete-regex": deleteRegex(); break;
         case "regex-html-roundtrip": openRegexHtmlRoundtrip(); break;
         case "download-regex-json": {
           const script = currentRegex();
-          if (script) downloadText(JSON.stringify(regexCleanToNative(script), null, 2) + "\n", safeFilename(script.name) + ".json");
+          if (script) downloadText(JSON.stringify(regexCleanToNative(script), null, 4) + "\n", regexFilename(script.name) + ".json");
           break;
         }
         case "download-regex-html": {
@@ -4327,6 +4442,13 @@
 
     document.addEventListener("change", (event) => {
       const element = event.target;
+      if (element.matches("[data-regex-check]")) {
+        const script = getRegexScripts()[Number(element.dataset.regexCheck)];
+        if (element.checked) state.regexSelection.add(script);
+        else state.regexSelection.delete(script);
+        updateRegexSelection();
+        return;
+      }
       if (element.matches("[data-card-field]")) {
         updateCardField(element);
         return;
@@ -4593,6 +4715,7 @@
       worldBookToCharacterBook,
       regexNativeToClean,
       regexCleanToNative,
+      regexExportFiles,
       regexToHtml,
       htmlToRegex,
       normalizeTavernHelperExtensions,

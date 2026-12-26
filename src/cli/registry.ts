@@ -6,6 +6,7 @@ import { registerInfoCommand } from "./commands/info.js";
 import { registerInitCommand } from "./commands/init.js";
 import { registerInitConfigCommand } from "./commands/initConfig.js";
 import { registerLintCommand } from "./commands/lint.js";
+import { registerRegexCommand } from "./commands/regex.js";
 import { registerRepoCommand } from "./commands/repo.js";
 import { registerValidateCommand } from "./commands/validate.js";
 import { registerWorldBookCommand } from "./commands/worldBook.js";
@@ -16,6 +17,7 @@ export function registerCommands(program: Command): void {
   registerRepoCommand(program);
   registerBuildCommand(program);
   registerWorldBookCommand(program);
+  registerRegexCommand(program);
   registerValidateCommand(program);
   registerLintCommand(program);
   registerInfoCommand(program);

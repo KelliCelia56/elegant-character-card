@@ -55,6 +55,11 @@ function pickStrArr(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
+function hasNativeFields(script: AnyRecord): boolean {
+  return ["scriptName", "placement", "substituteRegex", "replaceString", "trimStrings",
+    "markdownOnly", "promptOnly", "disabled"].some((key) => key in script);
+}
+
 /**
  * 原生正则脚本对象 → 内部 friendly 对象。
  * 未识别的额外字段会被收集到 `other`，保证往返无损。
@@ -74,16 +79,7 @@ export function regexScriptNativeToClean(native: unknown): AnyRecord {
     "replaceRegex" in native ||
     "trimRegex" in native ||
     ("view" in native && Array.isArray((native as AnyRecord).view));
-  const hasNativeSignal =
-    "scriptName" in native ||
-    "placement" in native ||
-    "substituteRegex" in native ||
-    "replaceString" in native ||
-    "trimStrings" in native ||
-    "markdownOnly" in native ||
-    "promptOnly" in native ||
-    "disabled" in native;
-  if (hasFriendlySignal && !hasNativeSignal) {
+  if (hasFriendlySignal && !hasNativeFields(native)) {
     return { ...native };
   }
 
@@ -101,15 +97,15 @@ export function regexScriptNativeToClean(native: unknown): AnyRecord {
     maxDepth,
     markdownOnly,
     promptOnly,
+    _filename,
     ...rest
   } = native;
 
-  const targets: string[] = [];
+  // 新版酒馆或插件的未知数字保留在原位置，避免往返时丢失或重排。
+  const targets: (string | number)[] = [];
   if (Array.isArray(placement)) {
     for (const p of placement) {
-      if (typeof p === "number" && PLACEMENT_NUM_TO_TARGET[p]) {
-        targets.push(PLACEMENT_NUM_TO_TARGET[p]);
-      }
+      if (typeof p === "number") targets.push(PLACEMENT_NUM_TO_TARGET[p] ?? p);
     }
   }
 
@@ -121,7 +117,7 @@ export function regexScriptNativeToClean(native: unknown): AnyRecord {
 
   const macroNum =
     typeof substituteRegex === "number" ? substituteRegex : Number(substituteRegex);
-  const macroMode = SUBSTITUTE_NUM_TO_MACRO[macroNum] ?? "none";
+  const macroMode = SUBSTITUTE_NUM_TO_MACRO[macroNum] ?? (Number.isFinite(macroNum) ? macroNum : "none");
 
   const clean: AnyRecord = {
     id: pickStr(id),
@@ -147,50 +143,56 @@ export function regexScriptNativeToClean(native: unknown): AnyRecord {
 }
 
 /**
- * 内部 friendly 对象 → 原生正则脚本对象（写回酒馆 JSON 用）。
+ * 整卡与独立 JSON 共用的出口。PNG、JSON 和旧仓库中可能已经是原生对象。
  */
 export function regexScriptCleanToNative(clean: unknown): AnyRecord {
   if (!isRecord(clean)) {
     return {};
   }
 
-  const targets = pickStrArr(clean.targets);
+  if (hasNativeFields(clean)) {
+    const { _filename, ...native } = clean;
+    return native;
+  }
+
+  const {
+    id, name, findRegex, replaceRegex, trimRegex, targets, enabled, view, runOnEdit,
+    macroMode, minDepth, maxDepth, other, _filename, ...extra
+  } = clean;
   const placement: number[] = [];
-  for (const t of targets) {
-    const num = TARGET_TO_PLACEMENT_NUM[t];
+  for (const t of Array.isArray(targets) ? targets : []) {
+    const num = typeof t === "number" ? t : TARGET_TO_PLACEMENT_NUM[t];
     if (typeof num === "number") placement.push(num);
   }
 
-  const view = pickStrArr(clean.view);
-  const markdownOnly = view.includes("user");
-  const promptOnly = view.includes("model");
-
-  const macroMode = pickStr(clean.macroMode, "none");
-  const substituteRegex = MACRO_TO_SUBSTITUTE_NUM[macroMode] ?? 0;
-
-  const other = isRecord(clean.other) ? clean.other : {};
+  const views = pickStrArr(view);
+  const substituteRegex = typeof macroMode === "number"
+    ? macroMode
+    : MACRO_TO_SUBSTITUTE_NUM[pickStr(macroMode)] ?? 0;
 
   // 严格按酒馆原生字段顺序构建：
   //   id, scriptName, findRegex, replaceString, trimStrings, placement,
   //   disabled, markdownOnly, promptOnly, runOnEdit,
   //   substituteRegex, minDepth, maxDepth, ...other
   const native: AnyRecord = {
-    id: pickStr(clean.id),
-    scriptName: pickStr(clean.name),
-    findRegex: pickStr(clean.findRegex),
-    replaceString: pickStr(clean.replaceRegex),
-    trimStrings: pickStrArr(clean.trimRegex),
+    id: pickStr(id),
+    scriptName: pickStr(name),
+    findRegex: pickStr(findRegex),
+    replaceString: pickStr(replaceRegex),
+    trimStrings: pickStrArr(trimRegex),
     placement,
-    disabled: clean.enabled === false,
-    markdownOnly,
-    promptOnly,
-    runOnEdit: pickBool(clean.runOnEdit, true),
+    disabled: enabled === false,
+    markdownOnly: views.includes("user"),
+    promptOnly: views.includes("model"),
+    runOnEdit: pickBool(runOnEdit, true),
     substituteRegex,
-    minDepth: pickNumOrNull(clean.minDepth),
-    maxDepth: pickNumOrNull(clean.maxDepth),
-    ...other,
+    minDepth: pickNumOrNull(minDepth),
+    maxDepth: pickNumOrNull(maxDepth),
+    ...extra,
+    ...(isRecord(other) ? other : {}),
   };
 
+  delete native._filename;
   return native;
 }
 
